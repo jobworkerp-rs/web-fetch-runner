@@ -1,0 +1,48 @@
+syntax = "proto3";
+package content_extractor;
+
+message ExtractContentSettings {
+  optional SelectorSetting selector_setting = 1;
+  oneof fetch_settings {
+    HttpClientSettings client_settings = 2;
+    WebdriverSettings webdriver_settings = 3;
+  }
+  enum SelectorType {
+    NONE = 0;
+    ID = 1;
+    CLASS_NAME = 2;
+    CSS = 3;
+    XPATH = 4;
+    NAME = 5;
+    TAG = 6;
+    LINK_TEXT = 7;
+  }
+  message SelectorSetting {
+    string title_selector = 1;
+    SelectorType title_selector_type = 2;
+    string content_selector = 3;
+    SelectorType content_selector_type = 4;
+    optional string datetime_selector = 5;
+    SelectorType datetime_selector_type = 6;
+    optional string datetime_attribute = 7;
+    optional string datetime_regex = 8;
+    optional string next_page_selector = 9;
+    SelectorType next_page_selector_type = 10;
+    optional string tags_selector = 11;
+    SelectorType tags_selector_type = 12;
+  }
+  message HttpClientSettings {
+    optional string user_agent = 1;
+    optional int32 timeout_seconds = 2;
+  }
+  message WebdriverSettings {
+    string url = 1;
+    optional string user_agent = 2;
+    optional int32 page_load_timeout_sec = 3;
+    optional int32 script_timeout_sec = 4;
+    optional int32 pool_max_size = 5;
+    optional int32 pool_timeout_wait_sec = 6;
+    optional int32 pool_timeout_create_sec = 7;
+    optional int32 pool_timeout_recycle_sec = 8;
+  }
+}

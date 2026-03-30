@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = [
+    "crawler-common",
+    "plugins/rss-feed-checker",
+    "plugins/listing-page-extractor",
+    "plugins/browse-page",
+    "plugins/extract-content",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["sutr-app"]
+
+[workspace.dependencies]
+# Shared modules (git dependencies)
+net-utils = { git = "https://github.com/sutr-app/net-utils.git", branch = "main" }
+command-utils = { git = "https://github.com/sutr-app/command-utils.git", branch = "main" }
+
+# jobworkerp plugin interface (MultiMethodPluginRunner + MethodSchema)
+jobworkerp-client = { git = "https://github.com/jobworkerp-rs/jobworkerp-client-rs.git", branch = "main" }
+
+# External crates (centralized version management)
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "process", "parking_lot"] }
+prost = "0.14"
+chrono = { version = "0.4", features = ["serde"] }
+reqwest = { version = "0.12", features = ["rustls-tls"] }
+thirtyfour = "0.36"
+rss = "2.0"
+tracing = "0.1"
+thiserror = "2.0"
+anyhow = "1.0"
+url = "2.5"
+regex = "1.7"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+schemars = "1.0"
+async-trait = "0.1"
+futures = "0.3"
+
+[workspace.dependencies.prost-build]
+version = "0.14"

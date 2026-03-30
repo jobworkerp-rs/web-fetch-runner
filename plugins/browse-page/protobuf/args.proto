@@ -1,0 +1,16 @@
+syntax = "proto3";
+package browse;
+
+message BrowsePageArgs {
+  string url = 1;
+  optional bool with_screenshot = 2;
+  int32 timeout = 3;
+  enum ExtractionType {
+    NONE = 0;
+    TEXT_WITH_READABILITY = 1;
+    HTML_WITH_READABILITY = 2;
+    MD_WITH_READABILITY = 3;
+    MARKDOWN = 4;
+  }
+  ExtractionType extraction = 5;
+}

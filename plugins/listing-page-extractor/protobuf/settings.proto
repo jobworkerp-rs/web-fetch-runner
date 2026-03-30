@@ -1,0 +1,59 @@
+syntax = "proto3";
+package listing_page_extractor;
+
+message Settings {
+  ScrapingRule scraping_rule = 1;
+  optional int32 max_pages = 2;
+  optional int32 delay_ms = 3;
+  map<string, string> headers = 4;
+  oneof fetch_settings {
+    HttpClientSettings client_settings = 5;
+    WebdriverSettings webdriver_settings = 6;
+  }
+  message HttpClientSettings {
+    optional string user_agent = 1;
+    optional int32 timeout_seconds = 2;
+  }
+  message WebdriverSettings {
+    string url = 1;
+    optional string user_agent = 2;
+    optional int32 page_load_timeout_sec = 3;
+    optional int32 script_timeout_sec = 4;
+    optional int32 pool_max_size = 5;
+    optional int32 pool_timeout_wait_sec = 6;
+    optional int32 pool_timeout_create_sec = 7;
+    optional int32 pool_timeout_recycle_sec = 8;
+  }
+  enum SelectorType {
+    NONE = 0;
+    ID = 1;
+    CLASS_NAME = 2;
+    CSS = 3;
+    XPATH = 4;
+    NAME = 5;
+    TAG = 6;
+    LINK_TEXT = 7;
+  }
+  message ScrapingRule {
+    string item_container_selector = 1;
+    SelectorType item_container_selector_type = 2;
+    string title_selector = 3;
+    SelectorType title_selector_type = 4;
+    string link_selector = 5;
+    SelectorType link_selector_type = 6;
+    optional string description_selector = 7;
+    SelectorType description_selector_type = 8;
+    optional string author_selector = 9;
+    SelectorType author_selector_type = 10;
+    optional string datetime_selector = 11;
+    SelectorType datetime_selector_type = 12;
+    optional string datetime_attribute = 13;
+    optional string datetime_regex = 14;
+    optional string category_selector = 15;
+    SelectorType category_selector_type = 16;
+    optional string thumbnail_selector = 17;
+    SelectorType thumbnail_selector_type = 18;
+    optional string pagination_selector = 19;
+    SelectorType pagination_selector_type = 20;
+  }
+}

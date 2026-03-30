@@ -1,0 +1,21 @@
+syntax = "proto3";
+package listing_page_extractor;
+
+message Result {
+  repeated ListingItemData items = 1;
+  int32 pages_crawled = 2;
+  int64 processing_time_ms = 3;
+  repeated string crawled_urls = 4;
+
+  message ListingItemData {
+    string title = 1;
+    string link = 2;
+    optional string description = 3;
+    optional string author = 4;
+    optional string thumbnail_url = 5;
+    optional int64 published_timestamp = 6;
+    optional string published_raw = 7;
+    repeated string categories = 8;
+    string source_url = 9;
+  }
+}

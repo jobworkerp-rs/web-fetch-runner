@@ -1,0 +1,28 @@
+[package]
+name = "crawler-common"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+net-utils = { workspace = true }
+
+reqwest = { workspace = true }
+thirtyfour = { workspace = true }
+prost = { workspace = true }
+tokio = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+url = { workspace = true }
+regex = { workspace = true }
+async-trait = { workspace = true }
+
+# crawler-common specific
+scraper = "0.23"
+html2md = "0.2"
+fast_html2md = { package = "fast_html2md", version = "0.0.48", features = ["scraper"] }
+readability = "^0"
+base64 = "0.22"
+deadpool = "0.12"

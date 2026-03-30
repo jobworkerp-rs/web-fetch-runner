@@ -1,0 +1,117 @@
+# web-page-plugin
+
+[jobworkerp](https://github.com/jobworkerp-rs/jobworkerp-rs) ジョブキュー向けの Web コンテンツ処理プラグイン集。
+
+[English README](README.md)
+
+各プラグインは `cdylib` 共有ライブラリとしてコンパイルされ、jobworkerp ランタイムが動的にロードして実行する。
+
+## 設計原則
+
+- **Pure Function** — 入力→処理→出力の純粋な変換。DB 保存などの副作用なし
+- **No gRPC Dependency** — gRPC クライアント・サーバに一切依存しない
+- **Self-Contained Input** — 処理に必要な情報はすべて引数・設定で受け取る
+- **Rich Output** — 呼び出し側が DB 保存等を行えるよう、構造化データとして返却
+- **HTTP/WebDriver 選択** — `oneof fetch_settings` で静的ページ（HTTP）と動的ページ（WebDriver）を切り替え可能
+
+## プラグイン一覧
+
+| プラグイン | name() | 用途 |
+|-----------|--------|------|
+| [rss-feed-checker](plugins/rss-feed-checker/) | `RssFeedFetcher` | RSS/Atom/JSON Feed の取得・パース |
+| [browse-page](plugins/browse-page/) | `WebPageBrowser` | Web ページの閲覧・コンテンツ抽出・スクリーンショット |
+| [extract-content](plugins/extract-content/) | `WebPageContentExtractor` | CSS/XPath セレクタによる構造化コンテンツ抽出 |
+| [listing-page-extractor](plugins/listing-page-extractor/) | `WebListingPageExtractor` | 一覧ページからのアイテム抽出（ページネーション対応） |
+
+## ワークスペース構成
+
+```
+web-page-plugin/
+├── crawler-common/          # 共通インフラ（WebDriver, HTML処理, HTTP クライアント等）
+├── plugins/
+│   ├── rss-feed-checker/         # RssFeedFetcher プラグイン
+│   ├── browse-page/         # WebPageBrowser プラグイン
+│   ├── extract-content/     # WebPageContentExtractor プラグイン
+│   └── listing-page-extractor/# WebListingPageExtractor プラグイン
+└── .cargo/config.toml       # リンカ設定（clang + mold）
+```
+
+## ビルド
+
+### 前提条件
+
+- Rust 1.80+
+- `protobuf-compiler`（protoc）
+- `clang` + `mold` リンカ
+- WebDriver テスト実行時: ChromeDriver（Docker 等）
+
+### コマンド
+
+```bash
+# 全プラグインビルド
+cargo build
+
+# リリースビルド
+cargo build --release
+
+# 個別ビルド
+cargo build -p rss-feed-checker
+cargo build -p browse-page
+cargo build -p extract-content
+cargo build -p listing-page-extractor
+```
+
+ビルド成果物（`.so` ファイル）は `target/debug/` または `target/release/` に生成される。
+
+## テスト
+
+```bash
+# 単体テスト（ネットワーク不要）
+cargo test
+
+# 結合テスト（ネットワーク必要）
+cargo test -- --ignored
+
+# 個別プラグインのテスト
+cargo test -p rss-feed-checker
+cargo test -p rss-feed-checker -- --ignored   # 実サイトへの結合テスト含む
+```
+
+## プラグインインターフェース
+
+各プラグインは `MultiMethodPluginRunner` トレイト（[jobworkerp-client-rs](https://github.com/jobworkerp-rs/jobworkerp-client-rs)）を実装する。
+
+### FFI エントリポイント
+
+```rust
+extern "C" fn load_multi_method_plugin() -> Box<dyn MultiMethodPluginRunner>
+extern "C" fn free_multi_method_plugin(ptr: Box<dyn MultiMethodPluginRunner>)
+```
+
+### 実行フロー
+
+1. `load(settings: Vec<u8>)` — protobuf エンコードされた設定でプラグインを初期化
+2. `run(args: Vec<u8>, metadata, using)` — protobuf エンコードされた引数で実行、結果を protobuf で返却
+
+### 共通設定パターン: HTML 取得方法
+
+browse-page / extract-content / listing-page-extractor は `oneof fetch_settings` で取得方法を選択する:
+
+- **`HttpClientSettings`** — reqwest による HTTP 取得。JavaScript 描画不要な静的ページ向け
+- **`WebdriverSettings`** — Selenium WebDriver 経由。JavaScript 描画が必要な動的ページ向け
+
+## crawler-common
+
+全プラグインが共有するインフラストラクチャ:
+
+- **WebDriverManager** — WebDriver セッションプーリング・ライフサイクル管理
+- **HttpClient** — reqwest ラッパー
+- **HtmlProcessor** — CSS セレクタ / 簡易 XPath によるHTML要素抽出
+- **ContentProcessor** — ExtractionType 別のコンテンツ変換（Markdown, Readability 等）
+- **ReadabilityService** — Readability ベースのコンテンツ抽出、robots.txt チェック
+- **FeedClientManager** — フィード取得用 HTTP クライアント
+- **SelectorType** — セレクタ型のプラグイン間統一定義
+
+## ライセンス
+
+MIT

@@ -1,0 +1,117 @@
+# web-page-plugin
+
+Web content processing plugins for the [jobworkerp](https://github.com/jobworkerp-rs/jobworkerp-rs) job queue.
+
+Each plugin is compiled as a `cdylib` shared library, dynamically loaded and executed by the jobworkerp runtime.
+
+[日本語版 README](README_ja.md)
+
+## Design Principles
+
+- **Pure Function** — Pure input→process→output transformation. No side effects such as DB writes
+- **No gRPC Dependency** — No dependency on gRPC clients or servers whatsoever
+- **Self-Contained Input** — All information required for processing is received via arguments and settings
+- **Rich Output** — Returns structured data so the caller can handle DB persistence etc.
+- **HTTP/WebDriver Selection** — Switch between static pages (HTTP) and dynamic pages (WebDriver) via `oneof fetch_settings`
+
+## Plugins
+
+| Plugin | name() | Purpose |
+|--------|--------|---------|
+| [rss-feed-checker](plugins/rss-feed-checker/) | `RssFeedFetcher` | Fetch and parse RSS/Atom/JSON Feed |
+| [browse-page](plugins/browse-page/) | `WebPageBrowser` | Browse web pages, extract content, take screenshots |
+| [extract-content](plugins/extract-content/) | `WebPageContentExtractor` | Structured content extraction via CSS/XPath selectors |
+| [listing-page-extractor](plugins/listing-page-extractor/) | `WebListingPageExtractor` | Extract items from listing pages with pagination support |
+
+## Workspace Structure
+
+```
+web-page-plugin/
+├── crawler-common/          # Shared infrastructure (WebDriver, HTML processing, HTTP client, etc.)
+├── plugins/
+│   ├── rss-feed-checker/         # RssFeedFetcher plugin
+│   ├── browse-page/         # WebPageBrowser plugin
+│   ├── extract-content/     # WebPageContentExtractor plugin
+│   └── listing-page-extractor/# WebListingPageExtractor plugin
+└── .cargo/config.toml       # Linker settings (clang + mold)
+```
+
+## Build
+
+### Prerequisites
+
+- Rust 1.80+
+- `protobuf-compiler` (protoc)
+- `clang` + `mold` linker
+- For WebDriver tests: ChromeDriver (via Docker, etc.)
+
+### Commands
+
+```bash
+# Build all plugins
+cargo build
+
+# Release build
+cargo build --release
+
+# Build individual plugin
+cargo build -p rss-feed-checker
+cargo build -p browse-page
+cargo build -p extract-content
+cargo build -p listing-page-extractor
+```
+
+Build artifacts (`.so` files) are generated in `target/debug/` or `target/release/`.
+
+## Testing
+
+```bash
+# Unit tests (no network required)
+cargo test
+
+# Integration tests (network required)
+cargo test -- --ignored
+
+# Individual plugin tests
+cargo test -p rss-feed-checker
+cargo test -p rss-feed-checker -- --ignored   # Includes integration tests against real sites
+```
+
+## Plugin Interface
+
+Each plugin implements the `MultiMethodPluginRunner` trait from [jobworkerp-client-rs](https://github.com/jobworkerp-rs/jobworkerp-client-rs).
+
+### FFI Entry Points
+
+```rust
+extern "C" fn load_multi_method_plugin() -> Box<dyn MultiMethodPluginRunner>
+extern "C" fn free_multi_method_plugin(ptr: Box<dyn MultiMethodPluginRunner>)
+```
+
+### Execution Flow
+
+1. `load(settings: Vec<u8>)` — Initialize plugin with protobuf-encoded settings
+2. `run(args: Vec<u8>, metadata, using)` — Execute with protobuf-encoded arguments, return protobuf-encoded result
+
+### Common Settings Pattern: HTML Fetch Method
+
+browse-page / extract-content / listing-page-extractor use `oneof fetch_settings` to select the fetch method:
+
+- **`HttpClientSettings`** — HTTP fetch via reqwest. For static pages that don't require JavaScript rendering
+- **`WebdriverSettings`** — Fetch via Selenium WebDriver. For dynamic pages that require JavaScript rendering
+
+## crawler-common
+
+Shared infrastructure used by all plugins:
+
+- **WebDriverManager** — WebDriver session pooling and lifecycle management
+- **HttpClient** — reqwest wrapper
+- **HtmlProcessor** — HTML element extraction via CSS selectors / simplified XPath
+- **ContentProcessor** — Content conversion per ExtractionType (Markdown, Readability, etc.)
+- **ReadabilityService** — Readability-based content extraction, robots.txt checking
+- **FeedClientManager** — HTTP client for feed fetching
+- **SelectorType** — Unified selector type definition across plugins
+
+## License
+
+MIT

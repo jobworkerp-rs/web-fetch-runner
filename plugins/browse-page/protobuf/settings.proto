@@ -1,0 +1,23 @@
+syntax = "proto3";
+package browse;
+
+message BrowsePageSettings {
+  oneof fetch_settings {
+    HttpClientSettings client_settings = 1;
+    WebdriverSettings webdriver_settings = 2;
+  }
+  message HttpClientSettings {
+    optional string user_agent = 1;
+    optional int32 timeout_seconds = 2;
+  }
+  message WebdriverSettings {
+    string url = 1;
+    optional string user_agent = 2;
+    optional int32 page_load_timeout_sec = 3;
+    optional int32 script_timeout_sec = 4;
+    optional int32 pool_max_size = 5;
+    optional int32 pool_timeout_wait_sec = 6;
+    optional int32 pool_timeout_create_sec = 7;
+    optional int32 pool_timeout_recycle_sec = 8;
+  }
+}

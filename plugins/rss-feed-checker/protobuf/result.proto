@@ -1,0 +1,54 @@
+syntax = "proto3";
+package rss_feed_checker;
+
+message RssCheckerResult {
+  FeedData feed = 1;
+  repeated EntryData entries = 2;
+  // Detected feed format (e.g. "RSS2", "Atom", "RSS1", "RSS0", "JSON")
+  string feed_type = 3;
+
+  message FeedData {
+    string id = 1;
+    optional string title = 2;
+    optional string description = 3;
+    optional string language = 4;
+    optional string logo_url = 5;
+    optional string icon_url = 6;
+    optional uint32 ttl = 7;
+    optional int64 updated_timestamp = 8;
+    optional int64 published_timestamp = 9;
+    repeated LinkData links = 10;
+    repeated string authors = 11;
+    repeated string categories = 12;
+  }
+
+  message EntryData {
+    string id = 1;
+    optional string title = 2;
+    optional string summary = 3;
+    optional string content = 4;
+    repeated LinkData links = 5;
+    repeated string authors = 6;
+    repeated string categories = 7;
+    optional int64 published_timestamp = 8;
+    optional int64 updated_timestamp = 9;
+    repeated MediaData media = 10;
+    optional string source = 11;
+    optional string language = 12;
+  }
+
+  message LinkData {
+    string href = 1;
+    optional string rel = 2;
+    optional string media_type = 3;
+    optional string title = 4;
+    optional int64 length = 5;
+  }
+
+  message MediaData {
+    optional string url = 1;
+    optional string content_type = 2;
+    optional int64 length = 3;
+    optional string title = 4;
+  }
+}

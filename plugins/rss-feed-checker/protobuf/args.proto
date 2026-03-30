@@ -1,0 +1,6 @@
+syntax = "proto3";
+package rss_feed_checker;
+
+message RssCheckerArgs {
+  string rss_url = 1;
+}

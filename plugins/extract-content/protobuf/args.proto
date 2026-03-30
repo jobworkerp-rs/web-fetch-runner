@@ -1,0 +1,6 @@
+syntax = "proto3";
+package content_extractor;
+
+message ExtractContentArgs {
+  string url = 1;
+}
