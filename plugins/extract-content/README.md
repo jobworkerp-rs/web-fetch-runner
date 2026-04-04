@@ -19,7 +19,8 @@ A plugin that extracts structured content (title, body, datetime, tags) from web
 
 ```protobuf
 message ExtractContentArgs {
-  string url = 1;  // Target URL (required)
+  string url = 1;                          // Target URL (required)
+  optional SelectorRule selector_rule = 2; // Selector config (optional; Settings takes priority)
 }
 ```
 
@@ -27,23 +28,23 @@ message ExtractContentArgs {
 
 ```protobuf
 message ExtractContentSettings {
-  optional SelectorSetting selector_setting = 1; // Selector config (omit for Readability)
+  optional SelectorRule selector_rule = 1; // Selector config (omit for Readability; can also be passed via Args)
   oneof fetch_settings {
     HttpClientSettings client_settings = 2;
     WebdriverSettings webdriver_settings = 3;
   }
-}
-
-message SelectorSetting {
-  string title_selector = 1;           // Title extraction selector
-  SelectorType title_selector_type = 2;
-  string content_selector = 3;         // Body content extraction selector
-  SelectorType content_selector_type = 4;
-  optional string datetime_selector = 5;    // Datetime extraction selector
-  optional string datetime_attribute = 7;    // Extract datetime from attribute value
-  optional string datetime_regex = 8;        // Regex for parsing datetime string
-  optional string next_page_selector = 9;   // Next page link for multi-page content
-  optional string tags_selector = 11;       // Tag/category extraction selector
+  message SelectorRule {
+    string title_selector = 1;           // Title extraction selector
+    SelectorType title_selector_type = 2;
+    string content_selector = 3;         // Body content extraction selector
+    SelectorType content_selector_type = 4;
+    optional string datetime_selector = 5;    // Datetime extraction selector
+    optional string datetime_attribute = 7;    // Extract datetime from attribute value
+    optional string datetime_regex = 8;        // Regex for parsing datetime string
+    optional string next_page_selector = 9;   // Next page link for multi-page content
+    optional string tags_selector = 11;       // Tag/category extraction selector
+    // Each optional selector has an accompanying SelectorType field (fields 6, 10, 12)
+  }
 }
 
 enum SelectorType { NONE=0; ID=1; CLASS_NAME=2; CSS=3; XPATH=4; NAME=5; TAG=6; LINK_TEXT=7; }
@@ -66,22 +67,26 @@ message ExtractContentResult {
 ```
 URL → robots.txt check → Fetch HTML (HTTP or WebDriver)
   → Branch:
-    A. With selector_setting:
+    A. With selector_rule:
        → Extract title via title_selector
        → Extract body via content_selector (HTML)
        → Extract datetime via datetime_selector + attribute + regex
        → Extract tags via tags_selector
        → Follow next_page_selector for multi-page content
-    B. Without selector_setting (default):
+    B. Without selector_rule (default):
        → Extract main content with Readability
        → Convert to Markdown
        → Infer title from og:title > <title> > <h1>
   → Return ExtractContentResult
 ```
 
-## Selector Settings Note
+## Selector Rule Note
 
-Selector settings are configured once at `load()` time (passed as Settings). Extracting content from different sites requires re-creating the plugin instance or re-calling `load()`. The workflow layer should switch Settings per site.
+`selector_rule` can be provided in two ways:
+- **Settings** (at `load()` time): Admin-configured default, takes priority.
+- **Args** (at `run()` time): Per-run override, used when Settings has no `selector_rule`.
+
+If neither provides a `selector_rule`, the plugin falls back to Readability + Markdown extraction.
 
 ## Testing
 

@@ -1,6 +1,8 @@
 use extract_content::extractor::ContentExtractor;
 use extract_content::protobuf::{
-    extract_content_settings::{FetchSettings, HttpClientSettings, SelectorSetting, SelectorType},
+    extract_content_args::SelectorRule as ArgsSelectorRule,
+    extract_content_args::SelectorType as ArgsSelectorType,
+    extract_content_settings::{FetchSettings, HttpClientSettings, SelectorRule, SelectorType},
     ExtractContentArgs, ExtractContentResult, ExtractContentSettings,
 };
 use prost::Message;
@@ -30,7 +32,7 @@ async fn test_http_default_extraction() {
 #[tokio::test]
 #[ignore] // Requires network access
 async fn test_http_css_selector_extraction() {
-    let selector = SelectorSetting {
+    let selector = SelectorRule {
         title_selector: "h1".to_string(),
         title_selector_type: SelectorType::Css as i32,
         content_selector: "div > p".to_string(),
@@ -78,7 +80,7 @@ fn test_plugin_e2e_http_default() {
     let mut plugin = extract_content::load_multi_method_plugin();
 
     let settings = ExtractContentSettings {
-        selector_setting: None,
+        selector_rule: None,
         fetch_settings: Some(FetchSettings::ClientSettings(HttpClientSettings {
             user_agent: Some("E2ETestAgent/1.0".to_string()),
             timeout_seconds: Some(30),
@@ -88,6 +90,7 @@ fn test_plugin_e2e_http_default() {
 
     let args = ExtractContentArgs {
         url: "https://httpbin.org/html".to_string(),
+        selector_rule: None,
     };
     let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), Some("run"));
     let result_bytes = result.unwrap();
@@ -110,7 +113,7 @@ fn test_plugin_e2e_http_with_selector() {
     let mut plugin = extract_content::load_multi_method_plugin();
 
     let settings = ExtractContentSettings {
-        selector_setting: Some(SelectorSetting {
+        selector_rule: Some(SelectorRule {
             title_selector: "h1".to_string(),
             title_selector_type: SelectorType::Css as i32,
             content_selector: "div > p".to_string(),
@@ -126,6 +129,40 @@ fn test_plugin_e2e_http_with_selector() {
 
     let args = ExtractContentArgs {
         url: "https://httpbin.org/html".to_string(),
+        selector_rule: None,
+    };
+    let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), Some("run"));
+    let result_bytes = result.unwrap();
+    let decoded = ExtractContentResult::decode(result_bytes.as_slice()).unwrap();
+
+    assert!(!decoded.title.is_empty());
+    assert!(!decoded.content.is_empty());
+}
+
+#[test]
+#[ignore] // Requires network access
+fn test_plugin_e2e_args_selector_rule() {
+    // Settings without selector_rule, args with selector_rule -> args used
+    let mut plugin = extract_content::load_multi_method_plugin();
+
+    let settings = ExtractContentSettings {
+        selector_rule: None,
+        fetch_settings: Some(FetchSettings::ClientSettings(HttpClientSettings {
+            user_agent: Some("E2ETestAgent/1.0".to_string()),
+            timeout_seconds: Some(30),
+        })),
+    };
+    plugin.load(settings.encode_to_vec()).unwrap();
+
+    let args = ExtractContentArgs {
+        url: "https://httpbin.org/html".to_string(),
+        selector_rule: Some(ArgsSelectorRule {
+            title_selector: "h1".to_string(),
+            title_selector_type: ArgsSelectorType::Css as i32,
+            content_selector: "div > p".to_string(),
+            content_selector_type: ArgsSelectorType::Css as i32,
+            ..Default::default()
+        }),
     };
     let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), Some("run"));
     let result_bytes = result.unwrap();
@@ -165,7 +202,7 @@ async fn test_webdriver_default_extraction() {
 #[tokio::test]
 #[ignore] // Requires WebDriver at localhost:4444
 async fn test_webdriver_css_selector_extraction() {
-    let selector = SelectorSetting {
+    let selector = SelectorRule {
         title_selector: "h1".to_string(),
         title_selector_type: SelectorType::Css as i32,
         content_selector: "body".to_string(),

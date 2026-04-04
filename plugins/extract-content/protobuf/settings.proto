@@ -1,48 +1,81 @@
 syntax = "proto3";
 package content_extractor;
 
+// Plugin settings for WebPageContentExtractor.
+// Configures how pages are fetched and which selectors are used to extract content.
 message ExtractContentSettings {
-  optional SelectorSetting selector_setting = 1;
+  // Selector rules for content extraction.
+  // Optional; if omitted, Readability + Markdown extraction is used as fallback.
+  // Can also be provided per-run via ExtractContentArgs.selector_rule.
+  // If both are set, this (Settings) value takes priority.
+  optional SelectorRule selector_rule = 1;
+  // HTML fetch method: HTTP client (static pages) or WebDriver (JavaScript-rendered pages).
   oneof fetch_settings {
     HttpClientSettings client_settings = 2;
     WebdriverSettings webdriver_settings = 3;
   }
+
+  // CSS/XPath selector type for element matching.
   enum SelectorType {
-    NONE = 0;
-    ID = 1;
-    CLASS_NAME = 2;
-    CSS = 3;
-    XPATH = 4;
-    NAME = 5;
-    TAG = 6;
-    LINK_TEXT = 7;
+    NONE = 0;       // No selector / default behavior
+    ID = 1;         // HTML element ID (#id)
+    CLASS_NAME = 2; // HTML class name (.class)
+    CSS = 3;        // CSS selector
+    XPATH = 4;      // XPath expression
+    NAME = 5;       // HTML name attribute
+    TAG = 6;        // HTML tag name
+    LINK_TEXT = 7;  // Anchor text matching
   }
-  message SelectorSetting {
+
+  // Defines selectors for extracting structured content from a single web page.
+  // Each selector field has a corresponding _type field specifying the selector kind.
+  message SelectorRule {
+    // Selector for the page title element.
     string title_selector = 1;
     SelectorType title_selector_type = 2;
+    // Selector for the main content/body element.
     string content_selector = 3;
     SelectorType content_selector_type = 4;
+    // Selector for the publication datetime element.
     optional string datetime_selector = 5;
     SelectorType datetime_selector_type = 6;
+    // HTML attribute name to extract datetime from (e.g. "datetime"). Falls back to text content.
     optional string datetime_attribute = 7;
+    // Regex pattern to extract the date portion from the datetime string.
     optional string datetime_regex = 8;
+    // Selector for the next page link in multi-page content. The href is appended informationally.
     optional string next_page_selector = 9;
     SelectorType next_page_selector_type = 10;
+    // Selector for tag/category elements (all matches are collected).
     optional string tags_selector = 11;
     SelectorType tags_selector_type = 12;
   }
+
+  // HTTP client settings for static page fetching via reqwest.
   message HttpClientSettings {
+    // Custom User-Agent header string.
     optional string user_agent = 1;
+    // Request timeout in seconds.
     optional int32 timeout_seconds = 2;
   }
+
+  // Selenium WebDriver settings for JavaScript-rendered page fetching.
   message WebdriverSettings {
+    // WebDriver server URL (e.g. "http://localhost:4444").
     string url = 1;
+    // Custom User-Agent header string.
     optional string user_agent = 2;
+    // Page load timeout in seconds.
     optional int32 page_load_timeout_sec = 3;
+    // Script execution timeout in seconds.
     optional int32 script_timeout_sec = 4;
+    // Maximum number of pooled WebDriver sessions.
     optional int32 pool_max_size = 5;
+    // Timeout in seconds to wait for an available session from the pool.
     optional int32 pool_timeout_wait_sec = 6;
+    // Timeout in seconds to create a new WebDriver session.
     optional int32 pool_timeout_create_sec = 7;
+    // Timeout in seconds to recycle an existing WebDriver session.
     optional int32 pool_timeout_recycle_sec = 8;
   }
 }

@@ -1,6 +1,6 @@
 use crate::protobuf::{
     result::ListingItemData,
-    settings::{ScrapingRule, SelectorType as ProtoSelectorType},
+    settings::{SelectorRule, SelectorType as ProtoSelectorType},
 };
 use crawler_common::web::{HttpClient, SelectorType, WebDriverManager};
 use crawler_common::{CrawlerError, CrawlerResult};
@@ -25,7 +25,7 @@ impl ListingPageCrawler {
     pub async fn crawl(
         &self,
         url: &str,
-        scraping_rule: &ScrapingRule,
+        selector_rule: &SelectorRule,
         max_pages: i32,
         delay_ms: i32,
     ) -> CrawlerResult<(Vec<ListingItemData>, i32, Vec<String>)> {
@@ -38,7 +38,7 @@ impl ListingPageCrawler {
             crawled_urls.push(current_url.clone());
 
             let html = self.fetch_html(&current_url).await?;
-            let items = self.extract_items_from_html(&html, &current_url, scraping_rule)?;
+            let items = self.extract_items_from_html(&html, &current_url, selector_rule)?;
 
             for item in items {
                 if seen_links.insert(item.link.clone()) {
@@ -46,7 +46,7 @@ impl ListingPageCrawler {
                 }
             }
 
-            let next_url = self.extract_next_page_url(&html, &current_url, scraping_rule)?;
+            let next_url = self.extract_next_page_url(&html, &current_url, selector_rule)?;
             match next_url {
                 Some(next) => {
                     if delay_ms > 0 {
@@ -74,7 +74,7 @@ impl ListingPageCrawler {
         &self,
         html: &str,
         source_url: &str,
-        rule: &ScrapingRule,
+        rule: &SelectorRule,
     ) -> CrawlerResult<Vec<ListingItemData>> {
         use scraper::{Html, Selector};
 
@@ -104,7 +104,7 @@ impl ListingPageCrawler {
         &self,
         container: &scraper::ElementRef,
         source_url: &str,
-        rule: &ScrapingRule,
+        rule: &SelectorRule,
     ) -> CrawlerResult<ListingItemData> {
         let title =
             extract_text_from_element(container, rule.title_selector_type(), &rule.title_selector)
@@ -205,7 +205,7 @@ impl ListingPageCrawler {
         &self,
         html: &str,
         current_url: &str,
-        rule: &ScrapingRule,
+        rule: &SelectorRule,
     ) -> CrawlerResult<Option<String>> {
         let pagination_selector = match rule.pagination_selector.as_deref() {
             Some(sel) if !sel.is_empty() => sel,
@@ -555,7 +555,7 @@ mod tests {
         </body></html>
         "#;
 
-        let rule = ScrapingRule {
+        let rule = SelectorRule {
             item_container_selector: ".item".to_string(),
             item_container_selector_type: ProtoSelectorType::Css as i32,
             title_selector: ".title".to_string(),
@@ -604,7 +604,7 @@ mod tests {
         </body></html>
         "#;
 
-        let rule = ScrapingRule {
+        let rule = SelectorRule {
             item_container_selector: ".item".to_string(),
             item_container_selector_type: ProtoSelectorType::Css as i32,
             title_selector: ".title".to_string(),
@@ -640,7 +640,7 @@ mod tests {
     fn test_extract_no_pagination() {
         let html = "<html><body><p>No pagination</p></body></html>";
 
-        let rule = ScrapingRule {
+        let rule = SelectorRule {
             item_container_selector: ".item".to_string(),
             item_container_selector_type: ProtoSelectorType::Css as i32,
             title_selector: ".title".to_string(),
@@ -687,7 +687,7 @@ mod tests {
         </body></html>
         "#;
 
-        let rule = ScrapingRule {
+        let rule = SelectorRule {
             item_container_selector: "article.card".to_string(),
             item_container_selector_type: ProtoSelectorType::Css as i32,
             title_selector: ".card-title".to_string(),

@@ -1,7 +1,11 @@
 syntax = "proto3";
 package rss_feed_checker;
 
+// Plugin settings for RssFeedFetcher.
+// Configures HTTP client behavior for feed fetching.
 message RssCheckerSettings {
+  // HTTP request timeout in seconds. Default is determined by the HTTP client.
   optional uint32 request_timeout = 1;
+  // Custom User-Agent header string for feed requests.
   optional string user_agent = 2;
 }

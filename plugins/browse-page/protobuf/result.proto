@@ -1,9 +1,14 @@
 syntax = "proto3";
 package browse;
 
+// Output of a page browsing run.
 message BrowsePageResult {
+  // URL of the browsed page.
   string url = 1;
+  // Extracted page title.
   string title = 2;
+  // Page body content, transformed according to the requested ExtractionType.
   string body = 3;
+  // Base64-encoded screenshot image (only present when with_screenshot=true in WebDriver mode).
   optional string screenshot = 4;
 }

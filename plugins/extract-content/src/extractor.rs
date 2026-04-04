@@ -1,4 +1,4 @@
-use crate::protobuf::{extract_content_settings::SelectorSetting, ExtractContentResult};
+use crate::protobuf::{extract_content_settings::SelectorRule, ExtractContentResult};
 use crawler_common::web::{
     webdriver_config_from_settings, ExtractWithSession, HtmlProcessor, HttpClient,
     ReadabilityService, SelectorType, WebDriverManager, WebdriverSettingsParams,
@@ -16,7 +16,7 @@ pub enum FetchMode {
 /// falling back to Readability+Markdown when no selectors are configured.
 pub struct ContentExtractor {
     fetch_mode: FetchMode,
-    selector_setting: Option<SelectorSetting>,
+    selector_rule: Option<SelectorRule>,
     html_processor: HtmlProcessor,
     readability_service: ReadabilityService,
 }
@@ -25,12 +25,12 @@ impl ContentExtractor {
     pub fn new_http(
         user_agent: Option<&str>,
         timeout_seconds: Option<u32>,
-        selector_setting: Option<SelectorSetting>,
+        selector_rule: Option<SelectorRule>,
     ) -> CrawlerResult<Self> {
         let client = HttpClient::new(user_agent, timeout_seconds)?;
         Ok(Self {
             fetch_mode: FetchMode::Http(client),
-            selector_setting,
+            selector_rule,
             html_processor: HtmlProcessor::new(),
             readability_service: ReadabilityService::new(),
         })
@@ -38,19 +38,34 @@ impl ContentExtractor {
 
     pub async fn new_webdriver(
         wd_params: &WebdriverSettingsParams<'_>,
-        selector_setting: Option<SelectorSetting>,
+        selector_rule: Option<SelectorRule>,
     ) -> CrawlerResult<Self> {
         let config = webdriver_config_from_settings(wd_params);
         let manager = WebDriverManager::new(config).await?;
         Ok(Self {
             fetch_mode: FetchMode::WebDriver(manager),
-            selector_setting,
+            selector_rule,
             html_processor: HtmlProcessor::new(),
             readability_service: ReadabilityService::new(),
         })
     }
 
+    pub fn selector_rule(&self) -> Option<&SelectorRule> {
+        self.selector_rule.as_ref()
+    }
+
+    /// Extract content using the stored selector_rule (from settings).
     pub async fn extract_content(&self, url: &str) -> CrawlerResult<ExtractContentResult> {
+        self.extract_content_with_selector(url, self.selector_rule.as_ref())
+            .await
+    }
+
+    /// Extract content using the given selector_rule (supports per-call override).
+    pub async fn extract_content_with_selector(
+        &self,
+        url: &str,
+        selector_rule: Option<&SelectorRule>,
+    ) -> CrawlerResult<ExtractContentResult> {
         // 1. robots.txt check
         if !self
             .readability_service
@@ -63,7 +78,7 @@ impl ContentExtractor {
         }
 
         // 2. Strategy dispatch based on fetch mode and selector availability
-        if let Some(ref setting) = self.selector_setting {
+        if let Some(setting) = selector_rule {
             match &self.fetch_mode {
                 FetchMode::Http(client) => {
                     let html = client.fetch_html(url).await?;
@@ -93,7 +108,7 @@ impl ContentExtractor {
         &self,
         html: &str,
         url: &str,
-        setting: &SelectorSetting,
+        setting: &SelectorRule,
     ) -> CrawlerResult<ExtractContentResult> {
         let title = if !setting.title_selector.is_empty() {
             let st = convert_selector_type(setting.title_selector_type);
@@ -155,7 +170,7 @@ impl ContentExtractor {
         })
     }
 
-    fn extract_datetime_http(&self, html: &str, setting: &SelectorSetting) -> CrawlerResult<i64> {
+    fn extract_datetime_http(&self, html: &str, setting: &SelectorRule) -> CrawlerResult<i64> {
         if let Some(ref datetime_selector) = setting.datetime_selector {
             if !datetime_selector.is_empty() {
                 let st = convert_selector_type(setting.datetime_selector_type);
@@ -187,11 +202,7 @@ impl ContentExtractor {
         Ok(chrono::Utc::now().timestamp())
     }
 
-    fn extract_tags_http(
-        &self,
-        html: &str,
-        setting: &SelectorSetting,
-    ) -> CrawlerResult<Vec<String>> {
+    fn extract_tags_http(&self, html: &str, setting: &SelectorRule) -> CrawlerResult<Vec<String>> {
         if let Some(ref tags_selector) = setting.tags_selector {
             if !tags_selector.is_empty() {
                 let st = convert_selector_type(setting.tags_selector_type);
@@ -210,7 +221,7 @@ impl ContentExtractor {
         &self,
         url: &str,
         manager: &WebDriverManager,
-        setting: &SelectorSetting,
+        setting: &SelectorRule,
     ) -> CrawlerResult<ExtractContentResult> {
         let (session, shutdown_receiver) = manager.navigate_to(url).await?;
 
@@ -294,7 +305,7 @@ impl ContentExtractor {
         &self,
         manager: &WebDriverManager,
         session: &crawler_common::web::WebDriverSession<'_>,
-        setting: &SelectorSetting,
+        setting: &SelectorRule,
     ) -> CrawlerResult<i64> {
         if let Some(ref datetime_selector) = setting.datetime_selector {
             if !datetime_selector.is_empty() {
@@ -329,7 +340,7 @@ impl ContentExtractor {
         &self,
         manager: &WebDriverManager,
         session: &crawler_common::web::WebDriverSession<'_>,
-        setting: &SelectorSetting,
+        setting: &SelectorRule,
     ) -> CrawlerResult<Vec<String>> {
         if let Some(ref tags_selector) = setting.tags_selector {
             if !tags_selector.is_empty() {
@@ -528,7 +539,7 @@ mod tests {
     fn test_extract_default_with_html() {
         let extractor = ContentExtractor {
             fetch_mode: FetchMode::Http(HttpClient::new(None, None).unwrap()),
-            selector_setting: None,
+            selector_rule: None,
             html_processor: HtmlProcessor::new(),
             readability_service: ReadabilityService::new(),
         };
@@ -554,7 +565,7 @@ mod tests {
     fn test_extract_with_selectors_http() {
         let extractor = ContentExtractor {
             fetch_mode: FetchMode::Http(HttpClient::new(None, None).unwrap()),
-            selector_setting: None,
+            selector_rule: None,
             html_processor: HtmlProcessor::new(),
             readability_service: ReadabilityService::new(),
         };
@@ -570,7 +581,7 @@ mod tests {
         </body>
         </html>"#;
 
-        let setting = SelectorSetting {
+        let setting = SelectorRule {
             title_selector: ".title".to_string(),
             title_selector_type: ProtoSelectorType::Css as i32,
             content_selector: ".content".to_string(),
@@ -605,5 +616,56 @@ mod tests {
         let html = r#"<div><span class="tag">a</span><span class="tag">b</span><span class="tag">c</span></div>"#;
         let tags = extract_all_text_by_css(&processor, html, ".tag").unwrap();
         assert_eq!(tags, vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn test_args_to_settings_selector_rule_roundtrip() {
+        use crate::protobuf::extract_content_args::SelectorRule as ArgsSelectorRule;
+        use crate::protobuf::extract_content_args::SelectorType as ArgsSelectorType;
+        use prost::Message;
+
+        // Verify that args::SelectorRule and settings::SelectorRule are binary-compatible
+        let args_rule = ArgsSelectorRule {
+            title_selector: "h1.title".to_string(),
+            title_selector_type: ArgsSelectorType::Css as i32,
+            content_selector: "div.body".to_string(),
+            content_selector_type: ArgsSelectorType::Css as i32,
+            datetime_selector: Some(".date".to_string()),
+            datetime_selector_type: ArgsSelectorType::Css as i32,
+            datetime_attribute: Some("datetime".to_string()),
+            datetime_regex: Some(r"\d{4}-\d{2}-\d{2}".to_string()),
+            next_page_selector: Some(".next-page".to_string()),
+            next_page_selector_type: ArgsSelectorType::Css as i32,
+            tags_selector: Some(".tag".to_string()),
+            tags_selector_type: ArgsSelectorType::Css as i32,
+        };
+
+        let bytes = args_rule.encode_to_vec();
+        let settings_rule = SelectorRule::decode(bytes.as_slice()).unwrap();
+
+        assert_eq!(settings_rule.title_selector, "h1.title");
+        assert_eq!(
+            settings_rule.title_selector_type,
+            ProtoSelectorType::Css as i32
+        );
+        assert_eq!(settings_rule.content_selector, "div.body");
+        assert_eq!(
+            settings_rule.content_selector_type,
+            ProtoSelectorType::Css as i32
+        );
+        assert_eq!(settings_rule.datetime_selector, Some(".date".to_string()));
+        assert_eq!(
+            settings_rule.datetime_attribute,
+            Some("datetime".to_string())
+        );
+        assert_eq!(
+            settings_rule.datetime_regex,
+            Some(r"\d{4}-\d{2}-\d{2}".to_string())
+        );
+        assert_eq!(
+            settings_rule.next_page_selector,
+            Some(".next-page".to_string())
+        );
+        assert_eq!(settings_rule.tags_selector, Some(".tag".to_string()));
     }
 }

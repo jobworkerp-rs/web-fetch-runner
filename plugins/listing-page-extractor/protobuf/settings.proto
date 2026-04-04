@@ -1,59 +1,98 @@
 syntax = "proto3";
 package listing_page_extractor;
 
+// Plugin settings for WebListingPageExtractor.
+// Configures how listing pages are fetched and which selectors are used to extract items.
 message Settings {
-  ScrapingRule scraping_rule = 1;
+  // Selector rules defining how to extract items from a listing page.
+  // Optional here; can also be provided per-run via Args.selector_rule.
+  // If both are set, this (Settings) value takes priority.
+  optional SelectorRule selector_rule = 1;
+  // Maximum number of pages to crawl via pagination. Default: 10.
   optional int32 max_pages = 2;
+  // Delay in milliseconds between page requests. Default: 1000.
   optional int32 delay_ms = 3;
+  // Custom HTTP headers to include in requests.
   map<string, string> headers = 4;
+  // HTML fetch method: HTTP client (static pages) or WebDriver (JavaScript-rendered pages).
   oneof fetch_settings {
     HttpClientSettings client_settings = 5;
     WebdriverSettings webdriver_settings = 6;
   }
-  message HttpClientSettings {
-    optional string user_agent = 1;
-    optional int32 timeout_seconds = 2;
-  }
-  message WebdriverSettings {
-    string url = 1;
-    optional string user_agent = 2;
-    optional int32 page_load_timeout_sec = 3;
-    optional int32 script_timeout_sec = 4;
-    optional int32 pool_max_size = 5;
-    optional int32 pool_timeout_wait_sec = 6;
-    optional int32 pool_timeout_create_sec = 7;
-    optional int32 pool_timeout_recycle_sec = 8;
-  }
+
+  // CSS/XPath selector type for element matching.
   enum SelectorType {
-    NONE = 0;
-    ID = 1;
-    CLASS_NAME = 2;
-    CSS = 3;
-    XPATH = 4;
-    NAME = 5;
-    TAG = 6;
-    LINK_TEXT = 7;
+    NONE = 0;       // No selector / default behavior
+    ID = 1;         // HTML element ID (#id)
+    CLASS_NAME = 2; // HTML class name (.class)
+    CSS = 3;        // CSS selector
+    XPATH = 4;      // XPath expression
+    NAME = 5;       // HTML name attribute
+    TAG = 6;        // HTML tag name
+    LINK_TEXT = 7;  // Anchor text matching
   }
-  message ScrapingRule {
+
+  // Defines selectors for extracting structured listing items from HTML.
+  // Each selector field has a corresponding _type field specifying the selector kind.
+  message SelectorRule {
+    // CSS/XPath selector for the repeating item container element.
     string item_container_selector = 1;
     SelectorType item_container_selector_type = 2;
+    // Selector for the item title within each container.
     string title_selector = 3;
     SelectorType title_selector_type = 4;
+    // Selector for the item link (href attribute is extracted).
     string link_selector = 5;
     SelectorType link_selector_type = 6;
+    // Selector for the item description/summary text.
     optional string description_selector = 7;
     SelectorType description_selector_type = 8;
+    // Selector for the item author name.
     optional string author_selector = 9;
     SelectorType author_selector_type = 10;
+    // Selector for the publication datetime element.
     optional string datetime_selector = 11;
     SelectorType datetime_selector_type = 12;
+    // HTML attribute name to extract datetime from (e.g. "datetime"). Falls back to text content.
     optional string datetime_attribute = 13;
+    // Regex pattern to extract the date portion from the datetime string.
     optional string datetime_regex = 14;
+    // Selector for category/tag elements (all matches are collected).
     optional string category_selector = 15;
     SelectorType category_selector_type = 16;
+    // Selector for the thumbnail image (src attribute is extracted).
     optional string thumbnail_selector = 17;
     SelectorType thumbnail_selector_type = 18;
+    // Selector for the next page link (href attribute is extracted for pagination).
     optional string pagination_selector = 19;
     SelectorType pagination_selector_type = 20;
+  }
+
+  // HTTP client settings for static page fetching via reqwest.
+  message HttpClientSettings {
+    // Custom User-Agent header string.
+    optional string user_agent = 1;
+    // Request timeout in seconds.
+    optional int32 timeout_seconds = 2;
+  }
+
+  // Selenium WebDriver settings for JavaScript-rendered page fetching.
+  message WebdriverSettings {
+    // WebDriver server URL (e.g. "http://localhost:4444").
+    string url = 1;
+    // Custom User-Agent header string.
+    optional string user_agent = 2;
+    // Page load timeout in seconds.
+    optional int32 page_load_timeout_sec = 3;
+    // Script execution timeout in seconds.
+    optional int32 script_timeout_sec = 4;
+    // Maximum number of pooled WebDriver sessions.
+    optional int32 pool_max_size = 5;
+    // Timeout in seconds to wait for an available session from the pool.
+    optional int32 pool_timeout_wait_sec = 6;
+    // Timeout in seconds to create a new WebDriver session.
+    optional int32 pool_timeout_create_sec = 7;
+    // Timeout in seconds to recycle an existing WebDriver session.
+    optional int32 pool_timeout_recycle_sec = 8;
   }
 }

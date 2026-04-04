@@ -1,5 +1,5 @@
 use crate::crawler::{FetchMode, ListingPageCrawler};
-use crate::protobuf::{settings::ScrapingRule, Result as PluginResult, Settings};
+use crate::protobuf::{settings::SelectorRule, Result as PluginResult, Settings};
 use crawler_common::web::{
     webdriver_config_from_settings, HttpClient, WebDriverManager, WebdriverSettingsParams,
 };
@@ -8,7 +8,6 @@ use crawler_common::CrawlerResult;
 /// Orchestration layer that configures and drives the crawler.
 pub struct ListingPageScraper {
     crawler: ListingPageCrawler,
-    scraping_rule: ScrapingRule,
     max_pages: i32,
     delay_ms: i32,
 }
@@ -26,11 +25,8 @@ impl ListingPageScraper {
             client_settings.and_then(|cs| cs.timeout_seconds.map(|s| s as u32)),
         )?;
 
-        let scraping_rule = settings.scraping_rule.clone().unwrap_or_default();
-
         Ok(Self {
             crawler: ListingPageCrawler::new(FetchMode::Http(client)),
-            scraping_rule,
             max_pages: settings.max_pages.unwrap_or(10),
             delay_ms: settings.delay_ms.unwrap_or(1000),
         })
@@ -60,22 +56,23 @@ impl ListingPageScraper {
 
         let manager = WebDriverManager::new(config).await?;
 
-        let scraping_rule = settings.scraping_rule.clone().unwrap_or_default();
-
         Ok(Self {
             crawler: ListingPageCrawler::new(FetchMode::WebDriver(manager)),
-            scraping_rule,
             max_pages: settings.max_pages.unwrap_or(10),
             delay_ms: settings.delay_ms.unwrap_or(1000),
         })
     }
 
     /// Run the scraping pipeline and return a protobuf Result.
-    pub async fn scrape(&self, url: &str) -> CrawlerResult<PluginResult> {
+    pub async fn scrape(
+        &self,
+        url: &str,
+        selector_rule: &SelectorRule,
+    ) -> CrawlerResult<PluginResult> {
         let start = std::time::Instant::now();
         let (items, pages_crawled, crawled_urls) = self
             .crawler
-            .crawl(url, &self.scraping_rule, self.max_pages, self.delay_ms)
+            .crawl(url, selector_rule, self.max_pages, self.delay_ms)
             .await?;
 
         Ok(PluginResult {

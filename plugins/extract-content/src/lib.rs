@@ -33,6 +33,7 @@ pub extern "C" fn free_multi_method_plugin(ptr: Box<dyn MultiMethodPluginRunner 
 
 pub struct WebPageContentExtractorPlugin {
     rt: Option<tokio::runtime::Runtime>,
+    settings: Option<ExtractContentSettings>,
     extractor: Option<ContentExtractor>,
     canceled: AtomicBool,
 }
@@ -47,6 +48,7 @@ impl WebPageContentExtractorPlugin {
     pub fn new() -> Self {
         Self {
             rt: None,
+            settings: None,
             extractor: None,
             canceled: AtomicBool::new(false),
         }
@@ -75,13 +77,13 @@ impl MultiMethodPluginRunner for WebPageContentExtractorPlugin {
         let rt = tokio::runtime::Runtime::new()
             .map_err(|e| anyhow::anyhow!("Failed to create tokio runtime: {e}"))?;
 
-        let selector_setting = settings.selector_setting.clone();
+        let selector_rule = settings.selector_rule.clone();
 
         let extractor = match settings.fetch_settings {
             Some(FetchSettings::ClientSettings(ref http)) => ContentExtractor::new_http(
                 http.user_agent.as_deref(),
                 http.timeout_seconds.map(|t| t as u32),
-                selector_setting,
+                selector_rule,
             )
             .map_err(|e| anyhow::anyhow!("Failed to create HTTP extractor: {e}"))?,
             Some(FetchSettings::WebdriverSettings(ref wd)) => rt.block_on(async {
@@ -95,15 +97,16 @@ impl MultiMethodPluginRunner for WebPageContentExtractorPlugin {
                     pool_timeout_create_sec: wd.pool_timeout_create_sec,
                     pool_timeout_recycle_sec: wd.pool_timeout_recycle_sec,
                 };
-                ContentExtractor::new_webdriver(&wd_params, selector_setting)
+                ContentExtractor::new_webdriver(&wd_params, selector_rule)
                     .await
                     .map_err(|e| anyhow::anyhow!("Failed to create WebDriver extractor: {e}"))
             })?,
-            None => ContentExtractor::new_http(None, None, selector_setting)
+            None => ContentExtractor::new_http(None, None, selector_rule)
                 .map_err(|e| anyhow::anyhow!("Failed to create default extractor: {e}"))?,
         };
 
         self.rt = Some(rt);
+        self.settings = Some(settings);
         self.extractor = Some(extractor);
         tracing::info!("WebPageContentExtractor plugin loaded");
         Ok(())
@@ -127,9 +130,30 @@ impl MultiMethodPluginRunner for WebPageContentExtractorPlugin {
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("Plugin not loaded. Call load() first."))?;
 
+            // Settings selector_rule takes priority over args selector_rule.
+            // The two SelectorRule types (settings:: vs args::) are binary-compatible,
+            // so we convert via encode/decode when falling back to args.
+            let settings_rule = self.settings.as_ref().and_then(|s| s.selector_rule.clone());
+            let effective_rule: Option<protobuf::extract_content_settings::SelectorRule> =
+                if settings_rule.is_some() {
+                    settings_rule
+                } else if let Some(args_rule) = &args.selector_rule {
+                    let bytes = args_rule.encode_to_vec();
+                    Some(
+                        protobuf::extract_content_settings::SelectorRule::decode(bytes.as_slice())
+                            .map_err(|e| {
+                                anyhow::anyhow!("Failed to convert args selector_rule: {e}")
+                            })?,
+                    )
+                } else {
+                    None
+                };
+
             let rt = self.runtime()?;
             let result: ExtractContentResult = rt
-                .block_on(extractor.extract_content(&args.url))
+                .block_on(
+                    extractor.extract_content_with_selector(&args.url, effective_rule.as_ref()),
+                )
                 .map_err(|e| anyhow::anyhow!("Content extraction failed: {e}"))?;
 
             Ok(result.encode_to_vec())

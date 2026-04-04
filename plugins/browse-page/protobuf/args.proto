@@ -1,16 +1,22 @@
 syntax = "proto3";
 package browse;
 
+// Runtime arguments for a single page browsing run.
 message BrowsePageArgs {
+  // Target web page URL to browse.
   string url = 1;
+  // Whether to capture a screenshot (WebDriver mode only; HTTP mode returns an error).
   optional bool with_screenshot = 2;
+  // Request timeout in seconds.
   int32 timeout = 3;
+  // Content extraction strategy to apply to the page body.
   enum ExtractionType {
-    NONE = 0;
-    TEXT_WITH_READABILITY = 1;
-    HTML_WITH_READABILITY = 2;
-    MD_WITH_READABILITY = 3;
-    MARKDOWN = 4;
+    NONE = 0;                  // Return raw HTML without transformation
+    TEXT_WITH_READABILITY = 1;  // Extract readable text via Readability algorithm
+    HTML_WITH_READABILITY = 2;  // Extract readable HTML via Readability algorithm
+    MD_WITH_READABILITY = 3;    // Extract content as Markdown via Readability algorithm
+    MARKDOWN = 4;               // Convert full HTML to Markdown
   }
+  // Selected extraction strategy for the page body content.
   ExtractionType extraction = 5;
 }
