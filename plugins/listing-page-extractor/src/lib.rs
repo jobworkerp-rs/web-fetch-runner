@@ -103,6 +103,27 @@ impl MultiMethodPluginRunner for WebListingPageExtractorPlugin {
                 return Err(anyhow::anyhow!("url is required"));
             }
 
+            let settings = self
+                .settings
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("Plugin not loaded. Call load() first."))?;
+
+            // Settings selector_rule takes priority over args selector_rule.
+            // The two SelectorRule types (settings:: vs args::) are binary-compatible,
+            // so we convert via encode/decode when falling back to args.
+            let selector_rule: protobuf::settings::SelectorRule =
+                if let Some(rule) = settings.selector_rule.clone() {
+                    rule
+                } else if let Some(args_rule) = args.selector_rule {
+                    let bytes = args_rule.encode_to_vec();
+                    protobuf::settings::SelectorRule::decode(bytes.as_slice())
+                        .map_err(|e| anyhow::anyhow!("Failed to convert args selector_rule: {e}"))?
+                } else {
+                    return Err(anyhow::anyhow!(
+                        "selector_rule is required in either settings or args"
+                    ));
+                };
+
             let service = self
                 .service
                 .as_ref()
@@ -110,7 +131,7 @@ impl MultiMethodPluginRunner for WebListingPageExtractorPlugin {
 
             let rt = self.runtime()?;
             let result = rt
-                .block_on(service.scrape(&args.url))
+                .block_on(service.scrape(&args.url, &selector_rule))
                 .map_err(|e| anyhow::anyhow!("Scraping failed: {e}"))?;
 
             tracing::info!(
@@ -165,34 +186,15 @@ impl MultiMethodPluginRunner for WebListingPageExtractorPlugin {
 mod tests {
     use super::*;
     use crate::protobuf::{
-        settings::{FetchSettings, HttpClientSettings, ScrapingRule, SelectorType},
+        args::SelectorRule as ArgsSelectorRule,
+        args::SelectorType as ArgsSelectorType,
+        settings::{FetchSettings, HttpClientSettings, SelectorRule, SelectorType},
         Result as PluginResult,
     };
 
     fn make_test_settings() -> Settings {
         Settings {
-            scraping_rule: Some(ScrapingRule {
-                item_container_selector: ".item".to_string(),
-                item_container_selector_type: SelectorType::Css as i32,
-                title_selector: ".title".to_string(),
-                title_selector_type: SelectorType::Css as i32,
-                link_selector: ".link".to_string(),
-                link_selector_type: SelectorType::Css as i32,
-                description_selector: None,
-                description_selector_type: SelectorType::None as i32,
-                author_selector: None,
-                author_selector_type: SelectorType::None as i32,
-                datetime_selector: None,
-                datetime_selector_type: SelectorType::None as i32,
-                datetime_attribute: None,
-                datetime_regex: None,
-                category_selector: None,
-                category_selector_type: SelectorType::None as i32,
-                thumbnail_selector: None,
-                thumbnail_selector_type: SelectorType::None as i32,
-                pagination_selector: None,
-                pagination_selector_type: SelectorType::None as i32,
-            }),
+            selector_rule: Some(make_test_selector_rule()),
             max_pages: Some(5),
             delay_ms: Some(500),
             headers: HashMap::new(),
@@ -200,6 +202,56 @@ mod tests {
                 user_agent: Some("test-agent/1.0".to_string()),
                 timeout_seconds: Some(10),
             })),
+        }
+    }
+
+    fn make_test_selector_rule() -> SelectorRule {
+        SelectorRule {
+            item_container_selector: ".item".to_string(),
+            item_container_selector_type: SelectorType::Css as i32,
+            title_selector: ".title".to_string(),
+            title_selector_type: SelectorType::Css as i32,
+            link_selector: ".link".to_string(),
+            link_selector_type: SelectorType::Css as i32,
+            description_selector: None,
+            description_selector_type: SelectorType::None as i32,
+            author_selector: None,
+            author_selector_type: SelectorType::None as i32,
+            datetime_selector: None,
+            datetime_selector_type: SelectorType::None as i32,
+            datetime_attribute: None,
+            datetime_regex: None,
+            category_selector: None,
+            category_selector_type: SelectorType::None as i32,
+            thumbnail_selector: None,
+            thumbnail_selector_type: SelectorType::None as i32,
+            pagination_selector: None,
+            pagination_selector_type: SelectorType::None as i32,
+        }
+    }
+
+    fn make_test_args_selector_rule() -> ArgsSelectorRule {
+        ArgsSelectorRule {
+            item_container_selector: ".item".to_string(),
+            item_container_selector_type: ArgsSelectorType::Css as i32,
+            title_selector: ".title".to_string(),
+            title_selector_type: ArgsSelectorType::Css as i32,
+            link_selector: ".link".to_string(),
+            link_selector_type: ArgsSelectorType::Css as i32,
+            description_selector: None,
+            description_selector_type: ArgsSelectorType::None as i32,
+            author_selector: None,
+            author_selector_type: ArgsSelectorType::None as i32,
+            datetime_selector: None,
+            datetime_selector_type: ArgsSelectorType::None as i32,
+            datetime_attribute: None,
+            datetime_regex: None,
+            category_selector: None,
+            category_selector_type: ArgsSelectorType::None as i32,
+            thumbnail_selector: None,
+            thumbnail_selector_type: ArgsSelectorType::None as i32,
+            pagination_selector: None,
+            pagination_selector_type: ArgsSelectorType::None as i32,
         }
     }
 
@@ -211,8 +263,8 @@ mod tests {
 
         assert_eq!(decoded.max_pages, Some(5));
         assert_eq!(decoded.delay_ms, Some(500));
-        assert!(decoded.scraping_rule.is_some());
-        let rule = decoded.scraping_rule.unwrap();
+        assert!(decoded.selector_rule.is_some());
+        let rule = decoded.selector_rule.unwrap();
         assert_eq!(rule.item_container_selector, ".item");
         assert_eq!(rule.title_selector, ".title");
     }
@@ -221,10 +273,28 @@ mod tests {
     fn test_protobuf_roundtrip_args() {
         let args = Args {
             url: "https://example.com/listing".to_string(),
+            selector_rule: None,
         };
         let encoded = args.encode_to_vec();
         let decoded = Args::decode(encoded.as_slice()).unwrap();
         assert_eq!(decoded.url, "https://example.com/listing");
+        assert!(decoded.selector_rule.is_none());
+    }
+
+    #[test]
+    fn test_protobuf_roundtrip_args_with_selector_rule() {
+        let args = Args {
+            url: "https://example.com/listing".to_string(),
+            selector_rule: Some(make_test_args_selector_rule()),
+        };
+        let encoded = args.encode_to_vec();
+        let decoded = Args::decode(encoded.as_slice()).unwrap();
+        assert_eq!(decoded.url, "https://example.com/listing");
+        assert!(decoded.selector_rule.is_some());
+        assert_eq!(
+            decoded.selector_rule.unwrap().item_container_selector,
+            ".item"
+        );
     }
 
     #[test]
@@ -277,6 +347,7 @@ mod tests {
         let mut plugin = WebListingPageExtractorPlugin::new();
         let args = Args {
             url: "https://example.com".to_string(),
+            selector_rule: None,
         };
         let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), None);
         assert!(result.is_err());
@@ -294,10 +365,39 @@ mod tests {
 
         let args = Args {
             url: "".to_string(),
+            selector_rule: None,
         };
         let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), None);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("url is required"));
+    }
+
+    #[test]
+    fn test_plugin_run_no_selector_rule_error() {
+        // Settings without selector_rule, args without selector_rule -> error
+        let settings = Settings {
+            selector_rule: None,
+            max_pages: Some(5),
+            delay_ms: Some(500),
+            headers: HashMap::new(),
+            fetch_settings: Some(FetchSettings::ClientSettings(HttpClientSettings {
+                user_agent: Some("test-agent/1.0".to_string()),
+                timeout_seconds: Some(10),
+            })),
+        };
+        let mut plugin = WebListingPageExtractorPlugin::new();
+        plugin.load(settings.encode_to_vec()).unwrap();
+
+        let args = Args {
+            url: "https://example.com".to_string(),
+            selector_rule: None,
+        };
+        let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), None);
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("selector_rule is required"));
     }
 
     #[test]
@@ -306,6 +406,61 @@ mod tests {
         assert!(!plugin.is_canceled());
         assert!(plugin.cancel());
         assert!(plugin.is_canceled());
+    }
+
+    #[test]
+    fn test_args_to_settings_selector_rule_roundtrip() {
+        // Verify that args::SelectorRule and settings::SelectorRule are binary-compatible
+        let args_rule = ArgsSelectorRule {
+            item_container_selector: ".items".to_string(),
+            item_container_selector_type: ArgsSelectorType::Css as i32,
+            title_selector: "h2.title".to_string(),
+            title_selector_type: ArgsSelectorType::Css as i32,
+            link_selector: "a.link".to_string(),
+            link_selector_type: ArgsSelectorType::Css as i32,
+            description_selector: Some(".desc".to_string()),
+            description_selector_type: ArgsSelectorType::Css as i32,
+            author_selector: Some(".author".to_string()),
+            author_selector_type: ArgsSelectorType::Css as i32,
+            datetime_selector: Some(".date".to_string()),
+            datetime_selector_type: ArgsSelectorType::Css as i32,
+            datetime_attribute: Some("datetime".to_string()),
+            datetime_regex: Some(r"\d{4}-\d{2}-\d{2}".to_string()),
+            category_selector: Some(".cat".to_string()),
+            category_selector_type: ArgsSelectorType::Css as i32,
+            thumbnail_selector: Some(".thumb".to_string()),
+            thumbnail_selector_type: ArgsSelectorType::Css as i32,
+            pagination_selector: Some(".next".to_string()),
+            pagination_selector_type: ArgsSelectorType::Css as i32,
+        };
+
+        let bytes = args_rule.encode_to_vec();
+        let settings_rule = SelectorRule::decode(bytes.as_slice()).unwrap();
+
+        assert_eq!(settings_rule.item_container_selector, ".items");
+        assert_eq!(
+            settings_rule.item_container_selector_type,
+            SelectorType::Css as i32
+        );
+        assert_eq!(settings_rule.title_selector, "h2.title");
+        assert_eq!(settings_rule.link_selector, "a.link");
+        assert_eq!(
+            settings_rule.description_selector,
+            Some(".desc".to_string())
+        );
+        assert_eq!(settings_rule.author_selector, Some(".author".to_string()));
+        assert_eq!(settings_rule.datetime_selector, Some(".date".to_string()));
+        assert_eq!(
+            settings_rule.datetime_attribute,
+            Some("datetime".to_string())
+        );
+        assert_eq!(
+            settings_rule.datetime_regex,
+            Some(r"\d{4}-\d{2}-\d{2}".to_string())
+        );
+        assert_eq!(settings_rule.category_selector, Some(".cat".to_string()));
+        assert_eq!(settings_rule.thumbnail_selector, Some(".thumb".to_string()));
+        assert_eq!(settings_rule.pagination_selector, Some(".next".to_string()));
     }
 
     #[test]

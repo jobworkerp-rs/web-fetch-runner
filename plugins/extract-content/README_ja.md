@@ -19,7 +19,8 @@ Web ページから CSS/XPath セレクタを用いて構造化コンテンツ�
 
 ```protobuf
 message ExtractContentArgs {
-  string url = 1;  // 対象 URL（必須）
+  string url = 1;                          // 対象 URL（必須）
+  optional SelectorRule selector_rule = 2; // セレクタ設定（省略可、Settings の値を優先）
 }
 ```
 
@@ -27,23 +28,23 @@ message ExtractContentArgs {
 
 ```protobuf
 message ExtractContentSettings {
-  optional SelectorSetting selector_setting = 1; // セレクタ設定（省略時: Readability）
+  optional SelectorRule selector_rule = 1; // セレクタ設定（省略時: Readability、Args でも指定可能）
   oneof fetch_settings {
     HttpClientSettings client_settings = 2;
     WebdriverSettings webdriver_settings = 3;
   }
-}
-
-message SelectorSetting {
-  string title_selector = 1;           // タイトル抽出セレクタ
-  SelectorType title_selector_type = 2;
-  string content_selector = 3;         // 本文抽出セレクタ
-  SelectorType content_selector_type = 4;
-  optional string datetime_selector = 5;    // 日時抽出セレクタ
-  optional string datetime_attribute = 7;    // 日時を属性値から取得する場合
-  optional string datetime_regex = 8;        // 日時文字列のパース用正規表現
-  optional string next_page_selector = 9;   // マルチページコンテンツの次ページリンク
-  optional string tags_selector = 11;       // タグ/カテゴリ抽出セレクタ
+  message SelectorRule {
+    string title_selector = 1;           // タイトル抽出セレクタ
+    SelectorType title_selector_type = 2;
+    string content_selector = 3;         // 本文抽出セレクタ
+    SelectorType content_selector_type = 4;
+    optional string datetime_selector = 5;    // 日時抽出セレクタ
+    optional string datetime_attribute = 7;    // 日時を属性値から取得する場合
+    optional string datetime_regex = 8;        // 日時文字列のパース用正規表現
+    optional string next_page_selector = 9;   // マルチページコンテンツの次ページリンク
+    optional string tags_selector = 11;       // タグ/カテゴリ抽出セレクタ
+    // 各 optional セレクタに SelectorType フィールドあり（フィールド 6, 10, 12）
+  }
 }
 
 enum SelectorType { NONE=0; ID=1; CLASS_NAME=2; CSS=3; XPATH=4; NAME=5; TAG=6; LINK_TEXT=7; }
@@ -79,9 +80,13 @@ URL → robots.txt チェック → HTML 取得 (HTTP or WebDriver)
   → ExtractContentResult 返却
 ```
 
-## セレクタ設定について
+## セレクタルールについて
 
-セレクタ設定は `load()` 時に一度設定する（Settings として渡す）。異なるサイトの抽出にはプラグインインスタンスの再作成か `load()` の再呼び出しが必要。ワークフロー側でサイト別に Settings を切り替える設計とする。
+`selector_rule` は2つの方法で指定できる:
+- **Settings**（`load()` 時）: 管理者設定のデフォルト。優先される。
+- **Args**（`run()` 時）: 実行ごとのオーバーライド。Settings に `selector_rule` がない場合に使用。
+
+どちらにも `selector_rule` がない場合、Readability + Markdown による自動抽出にフォールバックする。
 
 ## テスト
 

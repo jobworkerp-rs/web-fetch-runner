@@ -20,7 +20,8 @@ Web の一覧ページ（ニュース記事リスト、検索結果等）から�
 
 ```protobuf
 message Args {
-  string url = 1;  // 一覧ページ URL（必須）
+  string url = 1;                          // 一覧ページ URL（必須）
+  optional SelectorRule selector_rule = 2; // セレクタルール（省略可、Settings の値を優先）
 }
 ```
 
@@ -28,7 +29,7 @@ message Args {
 
 ```protobuf
 message Settings {
-  ScrapingRule scraping_rule = 1;  // セレクタルール（必須）
+  optional SelectorRule selector_rule = 1; // セレクタルール（省略可、Args でも指定可能）
   optional int32 max_pages = 2;    // 最大ページ数（デフォルト: 10）
   optional int32 delay_ms = 3;     // ページ間遅延ミリ秒（デフォルト: 1000）
   map<string, string> headers = 4; // カスタム HTTP ヘッダ
@@ -36,23 +37,22 @@ message Settings {
     HttpClientSettings client_settings = 5;
     WebdriverSettings webdriver_settings = 6;
   }
-}
-
-message ScrapingRule {
-  // 必須: アイテムコンテナ、タイトル、リンク
-  string item_container_selector = 1;
-  string title_selector = 3;
-  string link_selector = 5;
-  // 任意: 説明、著者、日時、カテゴリ、サムネイル、ページネーション
-  optional string description_selector = 7;
-  optional string author_selector = 9;
-  optional string datetime_selector = 11;
-  optional string datetime_attribute = 13;
-  optional string datetime_regex = 14;
-  optional string category_selector = 15;
-  optional string thumbnail_selector = 17;
-  optional string pagination_selector = 19;
-  // 各セレクタに SelectorType を指定
+  message SelectorRule {
+    // 必須: アイテムコンテナ、タイトル、リンク
+    string item_container_selector = 1;
+    string title_selector = 3;
+    string link_selector = 5;
+    // 任意: 説明、著者、日時、カテゴリ、サムネイル、ページネーション
+    optional string description_selector = 7;
+    optional string author_selector = 9;
+    optional string datetime_selector = 11;
+    optional string datetime_attribute = 13;
+    optional string datetime_regex = 14;
+    optional string category_selector = 15;
+    optional string thumbnail_selector = 17;
+    optional string pagination_selector = 19;
+    // 各セレクタに SelectorType を指定
+  }
 }
 
 enum SelectorType { NONE=0; ID=1; CLASS_NAME=2; CSS=3; XPATH=4; NAME=5; TAG=6; LINK_TEXT=7; }

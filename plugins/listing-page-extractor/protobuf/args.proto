@@ -1,6 +1,61 @@
 syntax = "proto3";
 package listing_page_extractor;
 
+// Runtime arguments for a single listing page extraction run.
 message Args {
+  // Target listing page URL to scrape.
   string url = 1;
+  // Selector rules for this run. Optional; if Settings.selector_rule is also set,
+  // the Settings value takes priority (admin configuration overrides runtime args).
+  // At least one of Settings.selector_rule or Args.selector_rule must be provided.
+  optional SelectorRule selector_rule = 2;
+
+  // CSS/XPath selector type for element matching.
+  // Mirrors Settings.SelectorType for self-contained proto definition.
+  enum SelectorType {
+    NONE = 0;       // No selector / default behavior
+    ID = 1;         // HTML element ID (#id)
+    CLASS_NAME = 2; // HTML class name (.class)
+    CSS = 3;        // CSS selector
+    XPATH = 4;      // XPath expression
+    NAME = 5;       // HTML name attribute
+    TAG = 6;        // HTML tag name
+    LINK_TEXT = 7;  // Anchor text matching
+  }
+
+  // Defines selectors for extracting structured listing items from HTML.
+  // Identical structure to Settings.SelectorRule (binary-compatible).
+  message SelectorRule {
+    // CSS/XPath selector for the repeating item container element.
+    string item_container_selector = 1;
+    SelectorType item_container_selector_type = 2;
+    // Selector for the item title within each container.
+    string title_selector = 3;
+    SelectorType title_selector_type = 4;
+    // Selector for the item link (href attribute is extracted).
+    string link_selector = 5;
+    SelectorType link_selector_type = 6;
+    // Selector for the item description/summary text.
+    optional string description_selector = 7;
+    SelectorType description_selector_type = 8;
+    // Selector for the item author name.
+    optional string author_selector = 9;
+    SelectorType author_selector_type = 10;
+    // Selector for the publication datetime element.
+    optional string datetime_selector = 11;
+    SelectorType datetime_selector_type = 12;
+    // HTML attribute name to extract datetime from (e.g. "datetime"). Falls back to text content.
+    optional string datetime_attribute = 13;
+    // Regex pattern to extract the date portion from the datetime string.
+    optional string datetime_regex = 14;
+    // Selector for category/tag elements (all matches are collected).
+    optional string category_selector = 15;
+    SelectorType category_selector_type = 16;
+    // Selector for the thumbnail image (src attribute is extracted).
+    optional string thumbnail_selector = 17;
+    SelectorType thumbnail_selector_type = 18;
+    // Selector for the next page link (href attribute is extracted for pagination).
+    optional string pagination_selector = 19;
+    SelectorType pagination_selector_type = 20;
+  }
 }

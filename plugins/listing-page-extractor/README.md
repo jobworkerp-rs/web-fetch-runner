@@ -20,7 +20,8 @@ A plugin that extracts items from web listing pages (news article lists, search 
 
 ```protobuf
 message Args {
-  string url = 1;  // Listing page URL (required)
+  string url = 1;                          // Listing page URL (required)
+  optional SelectorRule selector_rule = 2; // Selector rules (optional; Settings takes priority)
 }
 ```
 
@@ -28,7 +29,7 @@ message Args {
 
 ```protobuf
 message Settings {
-  ScrapingRule scraping_rule = 1;  // Selector rules (required)
+  optional SelectorRule selector_rule = 1; // Selector rules (optional; can also be passed via Args)
   optional int32 max_pages = 2;    // Max pages to crawl (default: 10)
   optional int32 delay_ms = 3;     // Delay between pages in ms (default: 1000)
   map<string, string> headers = 4; // Custom HTTP headers
@@ -36,23 +37,22 @@ message Settings {
     HttpClientSettings client_settings = 5;
     WebdriverSettings webdriver_settings = 6;
   }
-}
-
-message ScrapingRule {
-  // Required: item container, title, and link selectors
-  string item_container_selector = 1;
-  string title_selector = 3;
-  string link_selector = 5;
-  // Optional: description, author, datetime, category, thumbnail, pagination
-  optional string description_selector = 7;
-  optional string author_selector = 9;
-  optional string datetime_selector = 11;
-  optional string datetime_attribute = 13;
-  optional string datetime_regex = 14;
-  optional string category_selector = 15;
-  optional string thumbnail_selector = 17;
-  optional string pagination_selector = 19;
-  // Each selector has an accompanying SelectorType field
+  message SelectorRule {
+    // Required: item container, title, and link selectors
+    string item_container_selector = 1;
+    string title_selector = 3;
+    string link_selector = 5;
+    // Optional: description, author, datetime, category, thumbnail, pagination
+    optional string description_selector = 7;
+    optional string author_selector = 9;
+    optional string datetime_selector = 11;
+    optional string datetime_attribute = 13;
+    optional string datetime_regex = 14;
+    optional string category_selector = 15;
+    optional string thumbnail_selector = 17;
+    optional string pagination_selector = 19;
+    // Each selector has an accompanying SelectorType field
+  }
 }
 
 enum SelectorType { NONE=0; ID=1; CLASS_NAME=2; CSS=3; XPATH=4; NAME=5; TAG=6; LINK_TEXT=7; }

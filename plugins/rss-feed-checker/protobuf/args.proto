@@ -1,6 +1,8 @@
 syntax = "proto3";
 package rss_feed_checker;
 
+// Runtime arguments for a single RSS/Atom/JSON Feed check run.
 message RssCheckerArgs {
+  // URL of the RSS, Atom, or JSON Feed to fetch and parse.
   string rss_url = 1;
 }

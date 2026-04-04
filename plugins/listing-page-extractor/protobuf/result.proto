@@ -1,21 +1,36 @@
 syntax = "proto3";
 package listing_page_extractor;
 
+// Output of a listing page extraction run.
 message Result {
+  // Extracted listing items, deduplicated by link URL.
   repeated ListingItemData items = 1;
+  // Total number of pages crawled (including paginated pages).
   int32 pages_crawled = 2;
+  // Total processing time in milliseconds.
   int64 processing_time_ms = 3;
+  // URLs of all pages that were crawled in order.
   repeated string crawled_urls = 4;
 
+  // A single extracted listing item with its metadata.
   message ListingItemData {
+    // Item title text.
     string title = 1;
+    // Absolute URL of the item (resolved from relative if needed).
     string link = 2;
+    // Item description or summary text.
     optional string description = 3;
+    // Item author name.
     optional string author = 4;
+    // Absolute URL of the item thumbnail image.
     optional string thumbnail_url = 5;
+    // Publication datetime as Unix timestamp (seconds since epoch).
     optional int64 published_timestamp = 6;
+    // Raw publication datetime string as found in HTML before parsing.
     optional string published_raw = 7;
+    // Category or tag labels associated with the item.
     repeated string categories = 8;
+    // URL of the listing page this item was extracted from.
     string source_url = 9;
   }
 }

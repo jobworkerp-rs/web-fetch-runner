@@ -1,10 +1,16 @@
 syntax = "proto3";
 package content_extractor;
 
+// Output of a content extraction run.
 message ExtractContentResult {
+  // URL of the page that was extracted.
   string url = 1;
+  // Extracted page title.
   string title = 2;
+  // Extracted main content (text, HTML, or Markdown depending on extraction strategy).
   string content = 3;
+  // Publication datetime as Unix timestamp (seconds since epoch). Falls back to current time.
   int64 datetime = 4;
+  // Extracted tags or categories from the page.
   repeated string tags = 5;
 }
