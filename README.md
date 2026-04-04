@@ -76,6 +76,12 @@ cargo test -p rss-feed-checker
 cargo test -p rss-feed-checker -- --ignored   # Includes integration tests against real sites
 ```
 
+### Release Procedure
+
+1. Merge the release target changes into `main`
+2. Let the `Release Plugins` workflow run automatically, or trigger it manually with `workflow_dispatch`
+3. The workflow compresses each shared library from `target/release/` and uploads the artifacts to a tagged GitHub Release
+
 ## Plugin Interface
 
 Each plugin implements the `MultiMethodPluginRunner` trait from [jobworkerp-client-rs](https://github.com/jobworkerp-rs/jobworkerp-client-rs).

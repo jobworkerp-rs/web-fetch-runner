@@ -76,6 +76,12 @@ cargo test -p rss-feed-checker
 cargo test -p rss-feed-checker -- --ignored   # 実サイトへの結合テスト含む
 ```
 
+### Release 手順
+
+1. `main` に release 対象の変更を反映する
+2. GitHub Actions で `Release Plugins` を自動実行、または `workflow_dispatch` で手動実行する
+3. workflow は `target/release/` 配下の各プラグイン共有ライブラリを圧縮し、タグ付き GitHub Release にアップロードする
+
 ## プラグインインターフェース
 
 各プラグインは `MultiMethodPluginRunner` トレイト（[jobworkerp-client-rs](https://github.com/jobworkerp-rs/jobworkerp-client-rs)）を実装する。
