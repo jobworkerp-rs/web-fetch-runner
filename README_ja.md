@@ -4,15 +4,14 @@
 
 [English README](README.md)
 
-各プラグインは `cdylib` 共有ライブラリとしてコンパイルされ、jobworkerp ランタイムが動的にロードして実行する。
+## 概要
 
-## 設計原則
+各プラグインは `cdylib` 共有ライブラリとしてコンパイルされ、jobworkerp ランタイムが動的にロードして実行する。プラグインは**入力→出力の純粋な変換**を行い、Web コンテンツの取得・加工のみを担当する。DB 保存等の永続化は jobworkerp サーバがプラグインの出力に基づいて行う。
 
-- **Pure Function** — 入力→処理→出力の純粋な変換。DB 保存などの副作用なし
-- **No gRPC Dependency** — gRPC クライアント・サーバに一切依存しない
-- **Self-Contained Input** — 処理に必要な情報はすべて引数・設定で受け取る
-- **Rich Output** — 呼び出し側が DB 保存等を行えるよう、構造化データとして返却
-- **HTTP/WebDriver 選択** — `oneof fetch_settings` で静的ページ（HTTP）と動的ページ（WebDriver）を切り替え可能
+### 主な特徴
+
+- **Protobuf I/O** — 設定・引数・結果はすべて protobuf エンコードされ、jobworkerp ランタイムとの型安全な通信を実現
+- **HTTP/WebDriver 選択** — Web ページ取得系プラグインは、静的ページ（HTTP / reqwest）と JavaScript 描画が必要な動的ページ（Selenium WebDriver）の両方に対応。`oneof fetch_settings` で切り替え可能
 
 ## プラグイン一覧
 

@@ -2,17 +2,16 @@
 
 Web content processing plugins for the [jobworkerp](https://github.com/jobworkerp-rs/jobworkerp-rs) job queue.
 
-Each plugin is compiled as a `cdylib` shared library, dynamically loaded and executed by the jobworkerp runtime.
-
 [日本語版 README](README_ja.md)
 
-## Design Principles
+## Overview
 
-- **Pure Function** — Pure input→process→output transformation. No side effects such as DB writes
-- **No gRPC Dependency** — No dependency on gRPC clients or servers whatsoever
-- **Self-Contained Input** — All information required for processing is received via arguments and settings
-- **Rich Output** — Returns structured data so the caller can handle DB persistence etc.
-- **HTTP/WebDriver Selection** — Switch between static pages (HTTP) and dynamic pages (WebDriver) via `oneof fetch_settings`
+Each plugin is compiled as a `cdylib` shared library and dynamically loaded by the jobworkerp runtime. Plugins perform **pure input→output transformations** — they fetch and process web content but do not write to databases or external services. The jobworkerp server handles persistence based on plugin output.
+
+### Key Features
+
+- **Protobuf I/O** — Settings, arguments, and results are all protobuf-encoded, enabling type-safe communication with the jobworkerp runtime
+- **HTTP/WebDriver Selection** — Plugins that fetch web pages support both static (HTTP via reqwest) and JavaScript-rendered (Selenium WebDriver) pages, selectable via `oneof fetch_settings`
 
 ## Plugins
 
