@@ -5,35 +5,23 @@ pub mod protobuf {
     include!(concat!(env!("OUT_DIR"), "/listing_page_extractor.rs"));
 }
 
-use anyhow::Result;
-use jobworkerp_client::plugins::MultiMethodPluginRunner;
+use jobworkerp_plugin_abi::register_plugin_v2;
+use jobworkerp_plugin_abi::v2::{CancelToken, HighLevelSink, PluginV2};
 use prost::Message;
 use protobuf::{Args, Settings};
 use scraper::ListingPageScraper;
 use std::alloc::System;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 #[global_allocator]
 static ALLOCATOR: System = System;
 
-#[allow(improper_ctypes_definitions)]
-#[unsafe(no_mangle)]
-pub extern "C" fn load_multi_method_plugin() -> Box<dyn MultiMethodPluginRunner + Send + Sync> {
-    Box::new(WebListingPageExtractorPlugin::new())
-}
-
-#[allow(improper_ctypes_definitions)]
-#[unsafe(no_mangle)]
-pub extern "C" fn free_multi_method_plugin(ptr: Box<dyn MultiMethodPluginRunner + Send + Sync>) {
-    drop(ptr);
-}
-
 pub struct WebListingPageExtractorPlugin {
     rt: Option<tokio::runtime::Runtime>,
     settings: Option<Settings>,
-    service: Option<ListingPageScraper>,
-    canceled: AtomicBool,
+    service: Option<Arc<ListingPageScraper>>,
+    token: Option<CancelToken>,
 }
 
 impl WebListingPageExtractorPlugin {
@@ -42,14 +30,8 @@ impl WebListingPageExtractorPlugin {
             rt: None,
             settings: None,
             service: None,
-            canceled: AtomicBool::new(false),
+            token: None,
         }
-    }
-
-    fn runtime(&self) -> Result<&tokio::runtime::Runtime> {
-        self.rt
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Plugin not loaded. Call load() first."))
     }
 }
 
@@ -59,7 +41,8 @@ impl Default for WebListingPageExtractorPlugin {
     }
 }
 
-impl MultiMethodPluginRunner for WebListingPageExtractorPlugin {
+#[jobworkerp_plugin_abi::async_trait::async_trait]
+impl PluginV2 for WebListingPageExtractorPlugin {
     fn name(&self) -> String {
         "WebListingPageExtractor".to_string()
     }
@@ -68,71 +51,115 @@ impl MultiMethodPluginRunner for WebListingPageExtractorPlugin {
         "Extract listing items from web pages using configurable selectors, with pagination and deduplication support".to_string()
     }
 
-    fn load(&mut self, settings: Vec<u8>) -> Result<()> {
-        let settings = Settings::decode(settings.as_slice())?;
-        tracing::debug!("WebListingPageExtractor load() called: {:?}", &settings);
+    fn runner_settings_proto(&self) -> String {
+        include_str!("../protobuf/settings.proto").to_string()
+    }
 
-        let rt = tokio::runtime::Runtime::new()
-            .map_err(|e| anyhow::anyhow!("Failed to create tokio runtime: {e}"))?;
+    fn settings_schema(&self) -> String {
+        jobworkerp_client::schema_to_json_string!(Settings, "settings_schema")
+    }
 
-        let service = match &settings.fetch_settings {
-            Some(protobuf::settings::FetchSettings::WebdriverSettings(_)) => rt
-                .block_on(ListingPageScraper::new_webdriver(&settings))
-                .map_err(|e| anyhow::anyhow!("Failed to initialize WebDriver scraper: {e}"))?,
-            _ => ListingPageScraper::new_http(&settings)
-                .map_err(|e| anyhow::anyhow!("Failed to initialize HTTP scraper: {e}"))?,
-        };
+    fn method_proto_map(&self) -> HashMap<String, Vec<u8>> {
+        let mut map = HashMap::new();
+        map.insert("run".to_string(), method_schema().encode_to_vec());
+        map
+    }
 
-        self.rt = Some(rt);
+    fn set_cancellation_token(&mut self, token: CancelToken) {
+        self.token = Some(token);
+    }
+
+    async fn load(&mut self, settings: Vec<u8>) -> Result<(), String> {
+        if self.rt.is_none() {
+            self.rt = Some(crawler_common::runtime::build_plugin_runtime()?);
+        }
+        let handle = self
+            .rt
+            .as_ref()
+            .map(|runtime| runtime.handle().clone())
+            .ok_or_else(|| "plugin runtime is not initialized".to_string())?;
+        let (settings, service) = handle
+            .spawn(async move {
+                let settings = Settings::decode(settings.as_slice()).map_err(|e| e.to_string())?;
+                tracing::debug!("WebListingPageExtractor load() called: {:?}", &settings);
+
+                let service = match &settings.fetch_settings {
+                    Some(protobuf::settings::FetchSettings::WebdriverSettings(_)) => {
+                        ListingPageScraper::new_webdriver(&settings)
+                            .await
+                            .map_err(|e| format!("Failed to initialize WebDriver scraper: {e}"))?
+                    }
+                    _ => ListingPageScraper::new_http(&settings)
+                        .map_err(|e| format!("Failed to initialize HTTP scraper: {e}"))?,
+                };
+
+                Ok::<_, String>((settings, Arc::new(service)))
+            })
+            .await
+            .map_err(|e| format!("plugin load task join error: {e}"))??;
+
         self.service = Some(service);
         self.settings = Some(settings);
         tracing::info!("WebListingPageExtractor plugin loaded");
         Ok(())
     }
 
-    fn run(
+    async fn run(
         &mut self,
         args: Vec<u8>,
         _metadata: HashMap<String, String>,
-        _using: Option<&str>,
-    ) -> (Result<Vec<u8>>, HashMap<String, String>) {
-        let result = (|| -> Result<Vec<u8>> {
-            let args = Args::decode(args.as_slice())?;
+        _using: Option<String>,
+    ) -> (Result<Vec<u8>, String>, HashMap<String, String>) {
+        let service = match self.service.clone() {
+            Some(service) => service,
+            None => {
+                return (
+                    Err("Plugin not loaded. Call load() first.".to_string()),
+                    HashMap::new(),
+                );
+            }
+        };
+        let settings_rule = self.settings.as_ref().and_then(|s| s.selector_rule.clone());
+        let token = self.token.clone();
+        let handle = match self.rt.as_ref() {
+            Some(runtime) => runtime.handle().clone(),
+            None => {
+                return (
+                    Err("Plugin runtime is not initialized. Call load() first.".to_string()),
+                    HashMap::new(),
+                );
+            }
+        };
+        let join = handle.spawn(async move {
+            let args = Args::decode(args.as_slice()).map_err(|e| e.to_string())?;
 
             if args.url.is_empty() {
-                return Err(anyhow::anyhow!("url is required"));
+                return Err("url is required".to_string());
             }
 
-            let settings = self
-                .settings
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("Plugin not loaded. Call load() first."))?;
+            // Settings selector_rule is authoritative; args selector_rule is the fallback.
+            let selector_rule: protobuf::settings::SelectorRule = if let Some(rule) = settings_rule
+            {
+                rule
+            } else if let Some(args_rule) = args.selector_rule {
+                let bytes = args_rule.encode_to_vec();
+                protobuf::settings::SelectorRule::decode(bytes.as_slice())
+                    .map_err(|e| format!("Failed to convert args selector_rule: {e}"))?
+            } else {
+                return Err("selector_rule is required in either settings or args".to_string());
+            };
 
-            // Settings selector_rule takes priority over args selector_rule.
-            // The two SelectorRule types (settings:: vs args::) are binary-compatible,
-            // so we convert via encode/decode when falling back to args.
-            let selector_rule: protobuf::settings::SelectorRule =
-                if let Some(rule) = settings.selector_rule.clone() {
-                    rule
-                } else if let Some(args_rule) = args.selector_rule {
-                    let bytes = args_rule.encode_to_vec();
-                    protobuf::settings::SelectorRule::decode(bytes.as_slice())
-                        .map_err(|e| anyhow::anyhow!("Failed to convert args selector_rule: {e}"))?
-                } else {
-                    return Err(anyhow::anyhow!(
-                        "selector_rule is required in either settings or args"
-                    ));
-                };
-
-            let service = self
-                .service
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("Plugin not loaded. Call load() first."))?;
-
-            let rt = self.runtime()?;
-            let result = rt
-                .block_on(service.scrape(&args.url, &selector_rule))
-                .map_err(|e| anyhow::anyhow!("Scraping failed: {e}"))?;
+            let operation = async {
+                service
+                    .scrape(&args.url, &selector_rule)
+                    .await
+                    .map_err(|e| format!("Scraping failed: {e}"))
+            };
+            let result = crawler_common::cancellation::run_with_cancellation(
+                operation,
+                token.as_ref().map(CancelToken::cancelled),
+            )
+            .await?;
 
             tracing::info!(
                 "Scraping completed: {} items from {} pages",
@@ -141,46 +168,40 @@ impl MultiMethodPluginRunner for WebListingPageExtractorPlugin {
             );
 
             Ok(result.encode_to_vec())
-        })();
+        });
 
-        (result, HashMap::new())
+        (
+            join.await
+                .unwrap_or_else(|e| Err(format!("plugin run task join error: {e}"))),
+            HashMap::new(),
+        )
     }
 
-    fn cancel(&mut self) -> bool {
-        self.canceled.store(true, Ordering::SeqCst);
-        true
-    }
-
-    fn is_canceled(&self) -> bool {
-        self.canceled.load(Ordering::SeqCst)
-    }
-
-    fn runner_settings_proto(&self) -> String {
-        include_str!("../protobuf/settings.proto").to_string()
-    }
-
-    fn method_proto_map(
-        &self,
-    ) -> HashMap<String, jobworkerp_client::jobworkerp::data::MethodSchema> {
-        let mut map = HashMap::new();
-        map.insert(
-            "run".to_string(),
-            jobworkerp_client::jobworkerp::data::MethodSchema {
-                args_proto: include_str!("../protobuf/args.proto").to_string(),
-                result_proto: include_str!("../protobuf/result.proto").to_string(),
-                description: Some("Extract listing items from a web page URL".to_string()),
-                output_type: jobworkerp_client::jobworkerp::data::StreamingOutputType::NonStreaming
-                    as i32,
-                ..Default::default()
-            },
-        );
-        map
-    }
-
-    fn settings_schema(&self) -> String {
-        jobworkerp_client::schema_to_json_string!(Settings, "settings_schema")
+    async fn run_stream(
+        &mut self,
+        _args: Vec<u8>,
+        _metadata: HashMap<String, String>,
+        _using: Option<String>,
+        _output: HighLevelSink,
+    ) -> Result<HashMap<String, String>, String> {
+        Err("streaming is not supported".to_string())
     }
 }
+
+fn method_schema() -> jobworkerp_client::jobworkerp::data::MethodSchema {
+    jobworkerp_client::jobworkerp::data::MethodSchema {
+        args_proto: include_str!("../protobuf/args.proto").to_string(),
+        result_proto: include_str!("../protobuf/result.proto").to_string(),
+        description: Some("Extract listing items from a web page URL".to_string()),
+        output_type: jobworkerp_client::jobworkerp::data::StreamingOutputType::NonStreaming as i32,
+        ..Default::default()
+    }
+}
+
+register_plugin_v2!(
+    WebListingPageExtractorPlugin,
+    WebListingPageExtractorPlugin::new()
+);
 
 #[cfg(test)]
 mod tests {
@@ -191,6 +212,12 @@ mod tests {
         settings::{FetchSettings, HttpClientSettings, SelectorRule, SelectorType},
         Result as PluginResult,
     };
+    use jobworkerp_plugin_abi::cancel::FfiCancellationToken;
+
+    #[test]
+    fn new_defers_runtime_creation() {
+        assert!(WebListingPageExtractorPlugin::new().rt.is_none());
+    }
 
     fn make_test_settings() -> Settings {
         Settings {
@@ -338,18 +365,21 @@ mod tests {
     fn test_plugin_load_http_mode() {
         let settings = make_test_settings();
         let mut plugin = WebListingPageExtractorPlugin::new();
-        let result = plugin.load(settings.encode_to_vec());
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let result = rt.block_on(async { plugin.load(settings.encode_to_vec()).await });
         assert!(result.is_ok());
     }
 
     #[test]
     fn test_plugin_run_without_load() {
         let mut plugin = WebListingPageExtractorPlugin::new();
+        let rt = tokio::runtime::Runtime::new().unwrap();
         let args = Args {
             url: "https://example.com".to_string(),
             selector_rule: None,
         };
-        let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), None);
+        let (result, _) =
+            rt.block_on(async { plugin.run(args.encode_to_vec(), HashMap::new(), None).await });
         assert!(result.is_err());
         assert!(result
             .unwrap_err()
@@ -361,13 +391,16 @@ mod tests {
     fn test_plugin_run_empty_url() {
         let settings = make_test_settings();
         let mut plugin = WebListingPageExtractorPlugin::new();
-        plugin.load(settings.encode_to_vec()).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async { plugin.load(settings.encode_to_vec()).await })
+            .unwrap();
 
         let args = Args {
             url: "".to_string(),
             selector_rule: None,
         };
-        let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), None);
+        let (result, _) =
+            rt.block_on(async { plugin.run(args.encode_to_vec(), HashMap::new(), None).await });
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("url is required"));
     }
@@ -386,13 +419,16 @@ mod tests {
             })),
         };
         let mut plugin = WebListingPageExtractorPlugin::new();
-        plugin.load(settings.encode_to_vec()).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async { plugin.load(settings.encode_to_vec()).await })
+            .unwrap();
 
         let args = Args {
             url: "https://example.com".to_string(),
             selector_rule: None,
         };
-        let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), None);
+        let (result, _) =
+            rt.block_on(async { plugin.run(args.encode_to_vec(), HashMap::new(), None).await });
         assert!(result.is_err());
         assert!(result
             .unwrap_err()
@@ -401,11 +437,22 @@ mod tests {
     }
 
     #[test]
-    fn test_cancel_and_is_canceled() {
+    fn test_cancelled_token_short_circuits_run() {
         let mut plugin = WebListingPageExtractorPlugin::new();
-        assert!(!plugin.is_canceled());
-        assert!(plugin.cancel());
-        assert!(plugin.is_canceled());
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async { plugin.load(make_test_settings().encode_to_vec()).await })
+            .unwrap();
+        let (ffi, handle) = FfiCancellationToken::new_owned();
+        plugin.set_cancellation_token(CancelToken::from_ffi(ffi));
+        handle.cancel();
+
+        let args = Args {
+            url: "https://example.com".to_string(),
+            selector_rule: None,
+        };
+        let (result, _) =
+            rt.block_on(async { plugin.run(args.encode_to_vec(), HashMap::new(), None).await });
+        assert_eq!(result.unwrap_err(), "cancelled");
     }
 
     #[test]
@@ -468,8 +515,14 @@ mod tests {
         let plugin = WebListingPageExtractorPlugin::new();
         let map = plugin.method_proto_map();
         assert!(map.contains_key("run"));
-        let schema = &map["run"];
+        let schema =
+            jobworkerp_client::jobworkerp::data::MethodSchema::decode(map["run"].as_slice())
+                .unwrap();
         assert!(!schema.args_proto.is_empty());
         assert!(!schema.result_proto.is_empty());
+        assert_eq!(
+            schema.output_type,
+            jobworkerp_client::jobworkerp::data::StreamingOutputType::NonStreaming as i32
+        );
     }
 }

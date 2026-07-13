@@ -84,19 +84,21 @@ cargo test -p rss-feed-checker -- --ignored   # 実サイトへの結合テス�
 
 ## プラグインインターフェース
 
-各プラグインは `MultiMethodPluginRunner` トレイト（[jobworkerp-client-rs](https://github.com/jobworkerp-rs/jobworkerp-client-rs)）を実装する。
+各プラグインは `jobworkerp-plugin-abi` の `PluginV2` トレイトを実装し、`register_plugin_v2!` で登録する。
 
 ### FFI エントリポイント
 
 ```rust
-extern "C" fn load_multi_method_plugin() -> Box<dyn MultiMethodPluginRunner>
-extern "C" fn free_multi_method_plugin(ptr: Box<dyn MultiMethodPluginRunner>)
+extern "C" fn load_multi_method_plugin_v2() -> PluginInstanceRaw
 ```
 
 ### 実行フロー
 
-1. `load(settings: Vec<u8>)` — protobuf エンコードされた設定でプラグインを初期化
-2. `run(args: Vec<u8>, metadata, using)` — protobuf エンコードされた引数で実行、結果を protobuf で返却
+1. `load(settings: Vec<u8>)` — protobuf エンコードされた設定で、プラグイン所有の Tokio runtime 上に非同期初期化する
+2. `run(args: Vec<u8>, metadata, using)` — protobuf エンコードされた引数で非同期実行し、結果を protobuf で返却する
+3. `set_cancellation_token(token)` — 実行前にホストからキャンセルトークンを受け取る
+
+このリポジトリのプラグインは非ストリーミング runner として動作する。`run_stream` は未対応エラーを返す。
 
 ### 共通設定パターン: HTML 取得方法
 

@@ -5,8 +5,59 @@ use extract_content::protobuf::{
     extract_content_settings::{FetchSettings, HttpClientSettings, SelectorRule, SelectorType},
     ExtractContentArgs, ExtractContentResult, ExtractContentSettings,
 };
+use extract_content::WebPageContentExtractorPlugin;
+use jobworkerp_plugin_abi::PluginV2;
 use prost::Message;
 use std::collections::HashMap;
+
+#[test]
+fn test_plugin_v2_method_schema_bytes() {
+    let plugin = WebPageContentExtractorPlugin::new();
+    let schemas = plugin.method_proto_map();
+    let schema = jobworkerp_client::jobworkerp::data::MethodSchema::decode(
+        schemas.get("run").expect("run schema").as_slice(),
+    )
+    .unwrap();
+
+    assert!(!schema.args_proto.is_empty());
+    assert!(!schema.result_proto.is_empty());
+    assert_eq!(
+        schema.output_type,
+        jobworkerp_client::jobworkerp::data::StreamingOutputType::NonStreaming as i32
+    );
+}
+
+#[test]
+fn test_plugin_v2_empty_url_error() {
+    let mut plugin = WebPageContentExtractorPlugin::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let result = rt.block_on(async {
+        plugin
+            .load(
+                ExtractContentSettings {
+                    selector_rule: None,
+                    fetch_settings: None,
+                }
+                .encode_to_vec(),
+            )
+            .await
+            .unwrap();
+
+        let args = ExtractContentArgs {
+            url: String::new(),
+            selector_rule: None,
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    });
+    assert!(result.is_err(), "empty URL should produce error");
+}
 
 // --- HTTP mode tests (no WebDriver required) ---
 
@@ -77,22 +128,32 @@ async fn test_http_nonexistent_url() {
 #[test]
 #[ignore] // Requires network access
 fn test_plugin_e2e_http_default() {
-    let mut plugin = extract_content::load_multi_method_plugin();
+    let mut plugin = WebPageContentExtractorPlugin::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
 
-    let settings = ExtractContentSettings {
-        selector_rule: None,
-        fetch_settings: Some(FetchSettings::ClientSettings(HttpClientSettings {
-            user_agent: Some("E2ETestAgent/1.0".to_string()),
-            timeout_seconds: Some(30),
-        })),
-    };
-    plugin.load(settings.encode_to_vec()).unwrap();
+    let result = rt.block_on(async {
+        let settings = ExtractContentSettings {
+            selector_rule: None,
+            fetch_settings: Some(FetchSettings::ClientSettings(HttpClientSettings {
+                user_agent: Some("E2ETestAgent/1.0".to_string()),
+                timeout_seconds: Some(30),
+            })),
+        };
+        plugin.load(settings.encode_to_vec()).await.unwrap();
 
-    let args = ExtractContentArgs {
-        url: "https://httpbin.org/html".to_string(),
-        selector_rule: None,
-    };
-    let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), Some("run"));
+        let args = ExtractContentArgs {
+            url: "https://httpbin.org/html".to_string(),
+            selector_rule: None,
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    });
     let result_bytes = result.unwrap();
     let decoded = ExtractContentResult::decode(result_bytes.as_slice()).unwrap();
 
@@ -110,28 +171,38 @@ fn test_plugin_e2e_http_default() {
 #[test]
 #[ignore] // Requires network access
 fn test_plugin_e2e_http_with_selector() {
-    let mut plugin = extract_content::load_multi_method_plugin();
+    let mut plugin = WebPageContentExtractorPlugin::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
 
-    let settings = ExtractContentSettings {
-        selector_rule: Some(SelectorRule {
-            title_selector: "h1".to_string(),
-            title_selector_type: SelectorType::Css as i32,
-            content_selector: "div > p".to_string(),
-            content_selector_type: SelectorType::Css as i32,
-            ..Default::default()
-        }),
-        fetch_settings: Some(FetchSettings::ClientSettings(HttpClientSettings {
-            user_agent: Some("E2ETestAgent/1.0".to_string()),
-            timeout_seconds: Some(30),
-        })),
-    };
-    plugin.load(settings.encode_to_vec()).unwrap();
+    let result = rt.block_on(async {
+        let settings = ExtractContentSettings {
+            selector_rule: Some(SelectorRule {
+                title_selector: "h1".to_string(),
+                title_selector_type: SelectorType::Css as i32,
+                content_selector: "div > p".to_string(),
+                content_selector_type: SelectorType::Css as i32,
+                ..Default::default()
+            }),
+            fetch_settings: Some(FetchSettings::ClientSettings(HttpClientSettings {
+                user_agent: Some("E2ETestAgent/1.0".to_string()),
+                timeout_seconds: Some(30),
+            })),
+        };
+        plugin.load(settings.encode_to_vec()).await.unwrap();
 
-    let args = ExtractContentArgs {
-        url: "https://httpbin.org/html".to_string(),
-        selector_rule: None,
-    };
-    let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), Some("run"));
+        let args = ExtractContentArgs {
+            url: "https://httpbin.org/html".to_string(),
+            selector_rule: None,
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    });
     let result_bytes = result.unwrap();
     let decoded = ExtractContentResult::decode(result_bytes.as_slice()).unwrap();
 
@@ -143,28 +214,37 @@ fn test_plugin_e2e_http_with_selector() {
 #[ignore] // Requires network access
 fn test_plugin_e2e_args_selector_rule() {
     // Settings without selector_rule, args with selector_rule -> args used
-    let mut plugin = extract_content::load_multi_method_plugin();
+    let mut plugin = WebPageContentExtractorPlugin::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let result = rt.block_on(async {
+        let settings = ExtractContentSettings {
+            selector_rule: None,
+            fetch_settings: Some(FetchSettings::ClientSettings(HttpClientSettings {
+                user_agent: Some("E2ETestAgent/1.0".to_string()),
+                timeout_seconds: Some(30),
+            })),
+        };
+        plugin.load(settings.encode_to_vec()).await.unwrap();
 
-    let settings = ExtractContentSettings {
-        selector_rule: None,
-        fetch_settings: Some(FetchSettings::ClientSettings(HttpClientSettings {
-            user_agent: Some("E2ETestAgent/1.0".to_string()),
-            timeout_seconds: Some(30),
-        })),
-    };
-    plugin.load(settings.encode_to_vec()).unwrap();
-
-    let args = ExtractContentArgs {
-        url: "https://httpbin.org/html".to_string(),
-        selector_rule: Some(ArgsSelectorRule {
-            title_selector: "h1".to_string(),
-            title_selector_type: ArgsSelectorType::Css as i32,
-            content_selector: "div > p".to_string(),
-            content_selector_type: ArgsSelectorType::Css as i32,
-            ..Default::default()
-        }),
-    };
-    let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), Some("run"));
+        let args = ExtractContentArgs {
+            url: "https://httpbin.org/html".to_string(),
+            selector_rule: Some(ArgsSelectorRule {
+                title_selector: "h1".to_string(),
+                title_selector_type: ArgsSelectorType::Css as i32,
+                content_selector: "div > p".to_string(),
+                content_selector_type: ArgsSelectorType::Css as i32,
+                ..Default::default()
+            }),
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    });
     let result_bytes = result.unwrap();
     let decoded = ExtractContentResult::decode(result_bytes.as_slice()).unwrap();
 

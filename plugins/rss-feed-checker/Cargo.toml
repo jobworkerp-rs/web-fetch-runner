@@ -10,6 +10,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 crawler-common = { path = "../../crawler-common" }
 jobworkerp-client = { workspace = true }
+jobworkerp-plugin-abi = { workspace = true }
+command-utils = { workspace = true }
 
 anyhow = { workspace = true }
 chrono = { workspace = true }

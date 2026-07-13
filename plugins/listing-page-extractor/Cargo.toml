@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 command-utils = { workspace = true }
 crawler-common = { path = "../../crawler-common" }
 jobworkerp-client = { workspace = true }
+jobworkerp-plugin-abi = { workspace = true }
 
 anyhow = { workspace = true }
 chrono = { workspace = true }
