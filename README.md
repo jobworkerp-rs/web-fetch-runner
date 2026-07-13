@@ -84,19 +84,21 @@ cargo test -p rss-feed-checker -- --ignored   # Includes integration tests again
 
 ## Plugin Interface
 
-Each plugin implements the `MultiMethodPluginRunner` trait from [jobworkerp-client-rs](https://github.com/jobworkerp-rs/jobworkerp-client-rs).
+Each plugin implements the `PluginV2` trait from `jobworkerp-plugin-abi` and is registered with `register_plugin_v2!`.
 
 ### FFI Entry Points
 
 ```rust
-extern "C" fn load_multi_method_plugin() -> Box<dyn MultiMethodPluginRunner>
-extern "C" fn free_multi_method_plugin(ptr: Box<dyn MultiMethodPluginRunner>)
+extern "C" fn load_multi_method_plugin_v2() -> PluginInstanceRaw
 ```
 
 ### Execution Flow
 
-1. `load(settings: Vec<u8>)` — Initialize plugin with protobuf-encoded settings
-2. `run(args: Vec<u8>, metadata, using)` — Execute with protobuf-encoded arguments, return protobuf-encoded result
+1. `load(settings: Vec<u8>)` — Initialize plugin asynchronously with protobuf-encoded settings on the plugin-owned Tokio runtime
+2. `run(args: Vec<u8>, metadata, using)` — Execute asynchronously with protobuf-encoded arguments, return protobuf-encoded result
+3. `set_cancellation_token(token)` — Receive the host-provided cancellation token before execution
+
+The plugins are non-streaming runners. Their `run_stream` implementation returns an unsupported-streaming error.
 
 ### Common Settings Pattern: HTML Fetch Method
 

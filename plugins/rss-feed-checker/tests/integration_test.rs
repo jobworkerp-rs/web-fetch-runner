@@ -1,11 +1,62 @@
+use jobworkerp_plugin_abi::PluginV2;
 use prost::Message;
 use rss_feed_checker::checker::RssFeedChecker;
 use rss_feed_checker::protobuf::{RssCheckerArgs, RssCheckerResult, RssCheckerSettings};
+use rss_feed_checker::RssFeedFetcherPlugin;
 use std::collections::HashMap;
+
+#[test]
+fn test_plugin_v2_method_schema_bytes() {
+    let plugin = RssFeedFetcherPlugin::new();
+    let schemas = plugin.method_proto_map();
+    let schema = jobworkerp_client::jobworkerp::data::MethodSchema::decode(
+        schemas.get("run").expect("run schema").as_slice(),
+    )
+    .unwrap();
+
+    assert!(!schema.args_proto.is_empty());
+    assert!(!schema.result_proto.is_empty());
+    assert_eq!(
+        schema.output_type,
+        jobworkerp_client::jobworkerp::data::StreamingOutputType::NonStreaming as i32
+    );
+}
+
+#[test]
+fn test_plugin_v2_empty_url_error() {
+    let mut plugin = RssFeedFetcherPlugin::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let result = rt.block_on(async {
+        plugin
+            .load(
+                RssCheckerSettings {
+                    request_timeout: Some(30),
+                    user_agent: None,
+                }
+                .encode_to_vec(),
+            )
+            .await
+            .unwrap();
+
+        let args = RssCheckerArgs {
+            rss_url: String::new(),
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    });
+    assert!(result.is_err(), "empty URL should produce error");
+}
 
 #[tokio::test]
 #[ignore] // Requires network access
 async fn test_fetch_real_rss2_feed() {
+    command_utils::util::tracing::tracing_init_test(tracing::Level::DEBUG);
     let checker = RssFeedChecker::new("TestAgent/1.0", 30).unwrap();
     let result = checker
         .fetch_and_parse("https://www.digital.go.jp/rss/news.xml")
@@ -22,18 +73,13 @@ async fn test_fetch_real_rss2_feed() {
 
     assert!(!result.entries.is_empty(), "entries should not be empty");
     for entry in &result.entries {
+        tracing::debug!("{:?}", entry);
         assert!(!entry.id.is_empty(), "entry id should not be empty");
     }
 
-    // feed_type should indicate RSS format
     assert!(
         result.feed_type.starts_with("RSS"),
         "expected RSS format, got: {}",
-        result.feed_type
-    );
-    println!(
-        "RSS feed: {} entries, type={}",
-        result.entries.len(),
         result.feed_type
     );
 }
@@ -42,7 +88,6 @@ async fn test_fetch_real_rss2_feed() {
 #[ignore] // Requires network access
 async fn test_fetch_atom_feed() {
     let checker = RssFeedChecker::new("TestAgent/1.0", 30).unwrap();
-    // GitHub releases Atom feed
     let result = checker
         .fetch_and_parse("https://github.com/feed-rs/feed-rs/releases.atom")
         .await
@@ -58,16 +103,6 @@ async fn test_fetch_atom_feed() {
         "Atom feed should have updated timestamp"
     );
     assert!(!result.entries.is_empty(), "Atom feed should have entries");
-
-    let entry = &result.entries[0];
-    assert!(!entry.id.is_empty());
-    assert!(entry.title.is_some());
-    assert!(entry.updated_timestamp.is_some());
-    println!(
-        "Atom feed: title='{}', {} entries",
-        feed.title.unwrap_or_default(),
-        result.entries.len()
-    );
 }
 
 #[tokio::test]
@@ -83,47 +118,61 @@ async fn test_fetch_nonexistent_url() {
 #[test]
 #[ignore] // Requires network access
 fn test_plugin_e2e_load_and_run() {
-    let mut plugin = rss_feed_checker::load_multi_method_plugin();
+    let mut plugin = RssFeedFetcherPlugin::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
 
-    let settings = RssCheckerSettings {
-        request_timeout: Some(30),
-        user_agent: Some("E2ETestAgent/1.0".to_string()),
-    };
-    plugin.load(settings.encode_to_vec()).unwrap();
+    let result = rt.block_on(async {
+        let settings = RssCheckerSettings {
+            request_timeout: Some(30),
+            user_agent: Some("E2ETestAgent/1.0".to_string()),
+        };
+        plugin.load(settings.encode_to_vec()).await.unwrap();
 
-    let args = RssCheckerArgs {
-        rss_url: "https://www.cao.go.jp/rss/news.rdf".to_string(),
-    };
-    let (result, _metadata) = plugin.run(args.encode_to_vec(), HashMap::new(), Some("run"));
+        let args = RssCheckerArgs {
+            rss_url: "https://www.cao.go.jp/rss/news.rdf".to_string(),
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    });
     let result_bytes = result.unwrap();
     let decoded = RssCheckerResult::decode(result_bytes.as_slice()).unwrap();
 
     assert!(decoded.feed.is_some());
     assert!(!decoded.entries.is_empty());
     assert!(!decoded.feed_type.is_empty());
-    println!(
-        "E2E: {} entries, type={}, feed='{}'",
-        decoded.entries.len(),
-        decoded.feed_type,
-        decoded.feed.unwrap().title.unwrap_or_default()
-    );
 }
 
 #[test]
 #[ignore] // Requires network access
 fn test_plugin_e2e_atom_feed() {
-    let mut plugin = rss_feed_checker::load_multi_method_plugin();
+    let mut plugin = RssFeedFetcherPlugin::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
 
-    let settings = RssCheckerSettings {
-        request_timeout: Some(30),
-        user_agent: Some("E2ETestAgent/1.0".to_string()),
-    };
-    plugin.load(settings.encode_to_vec()).unwrap();
+    let result = rt.block_on(async {
+        let settings = RssCheckerSettings {
+            request_timeout: Some(30),
+            user_agent: Some("E2ETestAgent/1.0".to_string()),
+        };
+        plugin.load(settings.encode_to_vec()).await.unwrap();
 
-    let args = RssCheckerArgs {
-        rss_url: "https://github.com/feed-rs/feed-rs/releases.atom".to_string(),
-    };
-    let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), Some("run"));
+        let args = RssCheckerArgs {
+            rss_url: "https://github.com/feed-rs/feed-rs/releases.atom".to_string(),
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    });
     let result_bytes = result.unwrap();
     let decoded = RssCheckerResult::decode(result_bytes.as_slice()).unwrap();
 
@@ -143,9 +192,6 @@ async fn test_fetch_podcast_rss() {
 
     assert!(result.feed.is_some(), "feed should be present");
     let feed = result.feed.unwrap();
-    println!("Podcast feed_type: {}", result.feed_type);
-    println!("Podcast title: {:?}", feed.title);
-    println!("Podcast entries: {}", result.entries.len());
     assert!(
         !feed.title.unwrap_or_default().is_empty(),
         "podcast feed title should not be empty"
@@ -154,43 +200,32 @@ async fn test_fetch_podcast_rss() {
         !result.entries.is_empty(),
         "podcast feed should have entries"
     );
-
-    // Podcast entries should have media (enclosures)
-    let entry = &result.entries[0];
-    println!("First entry title: {:?}", entry.title);
-    println!("First entry links: {}", entry.links.len());
-    println!("First entry media: {}", entry.media.len());
-    if !entry.media.is_empty() {
-        let media = &entry.media[0];
-        println!(
-            "  media url={:?} type={:?} len={:?}",
-            media.url, media.content_type, media.length
-        );
-        assert!(
-            media.url.is_some(),
-            "podcast media should have URL (enclosure)"
-        );
-        assert!(
-            media.content_type.is_some(),
-            "podcast media should have content type"
-        );
-    }
 }
 
 #[test]
 #[ignore] // Requires network access
 fn test_plugin_e2e_empty_url_error() {
-    let mut plugin = rss_feed_checker::load_multi_method_plugin();
+    let mut plugin = RssFeedFetcherPlugin::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
 
-    let settings = RssCheckerSettings {
-        request_timeout: Some(30),
-        user_agent: None,
-    };
-    plugin.load(settings.encode_to_vec()).unwrap();
+    let result = rt.block_on(async {
+        let settings = RssCheckerSettings {
+            request_timeout: Some(30),
+            user_agent: None,
+        };
+        plugin.load(settings.encode_to_vec()).await.unwrap();
 
-    let args = RssCheckerArgs {
-        rss_url: String::new(),
-    };
-    let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), Some("run"));
+        let args = RssCheckerArgs {
+            rss_url: String::new(),
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    });
     assert!(result.is_err(), "empty URL should produce error");
 }

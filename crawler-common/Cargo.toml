@@ -23,6 +23,6 @@ async-trait = { workspace = true }
 scraper = "0.23"
 html2md = "0.2"
 fast_html2md = { package = "fast_html2md", version = "0.0.48", features = ["scraper"] }
-readability = "^0"
+readability = { version = "^0", default-features = false }
 base64 = "0.22"
 deadpool = "0.12"

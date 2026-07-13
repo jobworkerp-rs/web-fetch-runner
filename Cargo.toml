@@ -18,24 +18,25 @@ authors = ["sutr-app"]
 net-utils = { git = "https://github.com/sutr-app/net-utils.git", branch = "main" }
 command-utils = { git = "https://github.com/sutr-app/command-utils.git", branch = "main" }
 
-# jobworkerp plugin interface (MultiMethodPluginRunner + MethodSchema)
+# jobworkerp plugin interface (MethodSchema and V2 ABI)
 jobworkerp-client = { git = "https://github.com/jobworkerp-rs/jobworkerp-client-rs.git", branch = "main" }
+jobworkerp-plugin-abi = { git = "https://github.com/jobworkerp-rs/jobworkerp-rs.git", branch = "main" }
 
 # External crates (centralized version management)
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "process", "parking_lot"] }
 prost = "0.14"
 chrono = { version = "0.4", features = ["serde"] }
-reqwest = { version = "0.12", features = ["rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "charset", "http2", "system-proxy"] }
 thirtyfour = "0.36"
-rss = "2.0"
+rss = "2.1"
 tracing = "0.1"
 thiserror = "2.0"
-anyhow = "1.0"
+anyhow = "1"
 url = "2.5"
-regex = "1.7"
+regex = "1"
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-schemars = "1.0"
+serde_json = "1"
+schemars = "1"
 async-trait = "0.1"
 futures = "0.3"
 

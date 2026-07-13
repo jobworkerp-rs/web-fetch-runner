@@ -3,9 +3,61 @@ use browse_page::protobuf::{
     browse_page_args::ExtractionType as ProtoExtractionType, BrowsePageArgs, BrowsePageResult,
     BrowsePageSettings,
 };
+use browse_page::WebPageBrowserPlugin;
 use crawler_common::web::ExtractionType;
+use jobworkerp_plugin_abi::PluginV2;
 use prost::Message;
 use std::collections::HashMap;
+
+#[test]
+fn test_plugin_v2_method_schema_bytes() {
+    let plugin = WebPageBrowserPlugin::new();
+    let schemas = plugin.method_proto_map();
+    let schema = jobworkerp_client::jobworkerp::data::MethodSchema::decode(
+        schemas.get("run").expect("run schema").as_slice(),
+    )
+    .unwrap();
+
+    assert!(!schema.args_proto.is_empty());
+    assert!(!schema.result_proto.is_empty());
+    assert_eq!(
+        schema.output_type,
+        jobworkerp_client::jobworkerp::data::StreamingOutputType::NonStreaming as i32
+    );
+}
+
+#[test]
+fn test_plugin_v2_empty_url_error() {
+    let mut plugin = WebPageBrowserPlugin::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let result = rt.block_on(async {
+        plugin
+            .load(
+                BrowsePageSettings {
+                    fetch_settings: None,
+                }
+                .encode_to_vec(),
+            )
+            .await
+            .unwrap();
+
+        let args = BrowsePageArgs {
+            url: String::new(),
+            with_screenshot: None,
+            timeout: 30,
+            extraction: ProtoExtractionType::Markdown as i32,
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    });
+    assert!(result.is_err(), "empty URL should produce error");
+}
 
 // --- HTTP mode tests (no WebDriver required) ---
 
@@ -81,27 +133,37 @@ async fn test_http_mode_screenshot_error() {
 #[test]
 #[ignore] // Requires network access
 fn test_plugin_e2e_http_mode() {
-    let mut plugin = browse_page::load_multi_method_plugin();
+    let mut plugin = WebPageBrowserPlugin::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
 
-    let settings = BrowsePageSettings {
-        fetch_settings: Some(
-            browse_page::protobuf::browse_page_settings::FetchSettings::ClientSettings(
-                browse_page::protobuf::browse_page_settings::HttpClientSettings {
-                    user_agent: Some("E2ETestAgent/1.0".to_string()),
-                    timeout_seconds: Some(30),
-                },
+    let result = rt.block_on(async {
+        let settings = BrowsePageSettings {
+            fetch_settings: Some(
+                browse_page::protobuf::browse_page_settings::FetchSettings::ClientSettings(
+                    browse_page::protobuf::browse_page_settings::HttpClientSettings {
+                        user_agent: Some("E2ETestAgent/1.0".to_string()),
+                        timeout_seconds: Some(30),
+                    },
+                ),
             ),
-        ),
-    };
-    plugin.load(settings.encode_to_vec()).unwrap();
+        };
+        plugin.load(settings.encode_to_vec()).await.unwrap();
 
-    let args = BrowsePageArgs {
-        url: "https://httpbin.org/html".to_string(),
-        with_screenshot: None,
-        timeout: 30,
-        extraction: ProtoExtractionType::Markdown as i32,
-    };
-    let (result, _) = plugin.run(args.encode_to_vec(), HashMap::new(), Some("run"));
+        let args = BrowsePageArgs {
+            url: "https://httpbin.org/html".to_string(),
+            with_screenshot: None,
+            timeout: 30,
+            extraction: ProtoExtractionType::Markdown as i32,
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    });
     let result_bytes = result.unwrap();
     let decoded = BrowsePageResult::decode(result_bytes.as_slice()).unwrap();
 
