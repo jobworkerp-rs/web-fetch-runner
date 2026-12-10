@@ -14,6 +14,9 @@ message ExtractContentSettings {
     HttpClientSettings client_settings = 2;
     WebdriverSettings webdriver_settings = 3;
   }
+  // If true, check robots.txt before fetching and fail when access is disallowed.
+  // Defaults to false (no robots.txt check).
+  optional bool check_robots_txt = 4;
 
   // CSS/XPath selector type for element matching.
   enum SelectorType {

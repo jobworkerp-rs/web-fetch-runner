@@ -30,7 +30,7 @@ enum ExtractionType {
   TEXT_WITH_READABILITY = 1; // Readability → テキスト
   HTML_WITH_READABILITY = 2; // Readability → クリーン HTML
   MD_WITH_READABILITY = 3;   // Readability → Markdown
-  MARKDOWN = 4;              // html2md → Markdown
+  MARKDOWN = 4;              // HTML → Markdown
 }
 ```
 
@@ -42,6 +42,7 @@ message BrowsePageSettings {
     HttpClientSettings client_settings = 1;    // 静的ページ向け
     WebdriverSettings webdriver_settings = 2;  // 動的ページ向け
   }
+  optional bool check_robots_txt = 3; // 取得前に robots.txt をチェックする（デフォルト: false）
 }
 ```
 
@@ -59,7 +60,7 @@ message BrowsePageResult {
 ## 処理フロー
 
 ```
-URL → robots.txt チェック → HTML 取得 (HTTP or WebDriver)
+URL → robots.txt チェック（check_robots_txt=true の場合）→ HTML 取得 (HTTP or WebDriver)
   → ContentProcessor で抽出 (ExtractionType に応じた変換)
   → スクリーンショット取得 (WebDriver + with_screenshot=true の場合)
   → BrowsePageResult 返却

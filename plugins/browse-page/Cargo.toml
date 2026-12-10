@@ -3,6 +3,8 @@ name = "browse-page"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
+publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -25,3 +27,6 @@ url = { workspace = true }
 
 [build-dependencies]
 prost-build = { workspace = true }
+
+[dev-dependencies]
+crawler-common = { path = "../../crawler-common", features = ["test-util"] }

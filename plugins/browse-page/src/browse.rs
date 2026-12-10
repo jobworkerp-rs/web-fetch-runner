@@ -1,6 +1,6 @@
 use crate::protobuf::BrowsePageResult;
 use crawler_common::web::{
-    ContentProcessor, ExtractionType, HttpClient, ReadabilityService, WebDriverManager,
+    ContentProcessor, ExtractionType, HttpClient, RobotsTxtPolicy, WebDriverManager,
 };
 use crawler_common::CrawlerResult;
 
@@ -12,7 +12,7 @@ pub enum FetchMode {
 pub struct PageBrowser {
     fetch_mode: FetchMode,
     content_processor: ContentProcessor,
-    readability_service: ReadabilityService,
+    robots_txt_policy: RobotsTxtPolicy,
 }
 
 impl PageBrowser {
@@ -21,7 +21,7 @@ impl PageBrowser {
         Ok(Self {
             fetch_mode: FetchMode::Http(client),
             content_processor: ContentProcessor::new(),
-            readability_service: ReadabilityService::new(),
+            robots_txt_policy: RobotsTxtPolicy::default(),
         })
     }
 
@@ -32,8 +32,14 @@ impl PageBrowser {
         Ok(Self {
             fetch_mode: FetchMode::WebDriver(manager),
             content_processor: ContentProcessor::new(),
-            readability_service: ReadabilityService::new(),
+            robots_txt_policy: RobotsTxtPolicy::default(),
         })
+    }
+
+    /// Enable or disable the robots.txt check performed before each fetch.
+    pub fn with_robots_txt_check(mut self, enabled: bool) -> Self {
+        self.robots_txt_policy = RobotsTxtPolicy::new(enabled);
+        self
     }
 
     pub async fn browse_page(
@@ -49,16 +55,7 @@ impl PageBrowser {
             ));
         }
 
-        // Check robots.txt permission
-        let allowed = self
-            .readability_service
-            .check_robots_txt_permission(url)
-            .await?;
-        if !allowed {
-            return Err(crawler_common::CrawlerError::ExtractionFailed(format!(
-                "robots.txt disallows access to {url}"
-            )));
-        }
+        self.robots_txt_policy.ensure_allowed(url).await?;
 
         let (html, screenshot_bytes) = match &self.fetch_mode {
             FetchMode::Http(client) => {

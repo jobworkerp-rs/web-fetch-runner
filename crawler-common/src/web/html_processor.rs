@@ -141,8 +141,9 @@ impl HtmlProcessor {
     }
 
     pub fn html_to_markdown(&self, html: &str) -> CrawlerResult<String> {
-        let markdown = html2md::parse_html(html);
-        Ok(markdown)
+        // Non-CommonMark mode emits table header cells as plain text instead of
+        // wrapping them in bold markers.
+        Ok(fast_html2md::rewrite_html(html, false))
     }
 
     pub fn html_to_readable(&self, html: &str, url: &str) -> CrawlerResult<(String, String)> {
@@ -180,5 +181,75 @@ impl HtmlProcessor {
 impl Default for HtmlProcessor {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn to_markdown(html: &str) -> String {
+        HtmlProcessor::new().html_to_markdown(html).unwrap()
+    }
+
+    /// Whether `md` marks `text` as a heading of `level` (1 or 2). Both ATX
+    /// (`# text`) and setext (`text` underlined with `=` / `-`) styles count, so
+    /// the tests pin the conversion's meaning rather than one library's style.
+    fn has_heading(md: &str, text: &str, level: usize) -> bool {
+        let atx = format!("{} {text}", "#".repeat(level));
+        let underline = if level == 1 { '=' } else { '-' };
+        let lines: Vec<&str> = md.lines().map(str::trim).collect();
+        lines.iter().any(|l| *l == atx)
+            || lines
+                .windows(2)
+                .any(|w| w[0] == text && !w[1].is_empty() && w[1].chars().all(|c| c == underline))
+    }
+
+    #[test]
+    fn html_to_markdown_converts_headings_and_paragraphs() {
+        let md = to_markdown("<h1>Title</h1><h2>Section</h2><p>Body text.</p>");
+        assert!(has_heading(&md, "Title", 1), "{md}");
+        assert!(has_heading(&md, "Section", 2), "{md}");
+        assert!(md.contains("Body text."), "{md}");
+    }
+
+    #[test]
+    fn html_to_markdown_converts_links_and_emphasis() {
+        let md = to_markdown(
+            r#"<p>See <a href="https://example.com/doc">the doc</a> and <strong>bold</strong> <em>it</em>.</p>"#,
+        );
+        assert!(md.contains("[the doc](https://example.com/doc)"), "{md}");
+        assert!(md.contains("**bold**"), "{md}");
+        assert!(md.contains("*it*") || md.contains("_it_"), "{md}");
+    }
+
+    #[test]
+    fn html_to_markdown_converts_lists() {
+        let md = to_markdown("<ul><li>first</li><li>second</li></ul>");
+        let items: Vec<&str> = md
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with(['*', '-']))
+            .collect();
+        assert_eq!(items.len(), 2, "{md}");
+        assert!(
+            items[0].ends_with("first") && items[1].ends_with("second"),
+            "{md}"
+        );
+    }
+
+    #[test]
+    fn html_to_markdown_drops_tags_and_keeps_text_of_full_document() {
+        let md = to_markdown(
+            "<html><head><title>T</title></head><body><div><p>Only text</p></div></body></html>",
+        );
+        assert!(md.contains("Only text"), "{md}");
+        assert!(!md.contains("<div>") && !md.contains("<p>"), "{md}");
+    }
+
+    #[test]
+    fn html_to_markdown_handles_empty_input() {
+        let md = to_markdown("");
+        assert!(md.trim().is_empty(), "{md}");
     }
 }

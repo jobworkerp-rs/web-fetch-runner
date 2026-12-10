@@ -1,0 +1,26 @@
+THIRD-PARTY SOFTWARE LICENSES
+=============================
+
+web-fetch-runner is licensed under the MIT License (see LICENSE). Its plugin
+libraries statically link the third-party Rust crates listed below, each under
+the license shown with it. On Linux they link the system C runtime libraries
+(glibc, libgcc) dynamically; those are not part of this distribution.
+
+Overview
+--------
+{{#each overview}}
+- {{{name}}} ({{{id}}}): {{count}} crate(s)
+{{/each}}
+
+{{#each licenses}}
+================================================================================
+{{{name}}} ({{{id}}})
+================================================================================
+Used by:
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

@@ -111,7 +111,8 @@ impl PluginV2 for WebPageContentExtractorPlugin {
                     }
                     None => ContentExtractor::new_http(None, None, selector_rule)
                         .map_err(|e| format!("Failed to create default extractor: {e}"))?,
-                };
+                }
+                .with_robots_txt_check(settings.check_robots_txt.unwrap_or(false));
                 Ok::<_, String>((settings, Arc::new(extractor)))
             })
             .await

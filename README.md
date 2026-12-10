@@ -1,4 +1,4 @@
-# web-page-plugin
+# web-fetch-runner
 
 Web content processing plugins for the [jobworkerp](https://github.com/jobworkerp-rs/jobworkerp-rs) job queue.
 
@@ -25,7 +25,7 @@ Each plugin is compiled as a `cdylib` shared library and dynamically loaded by t
 ## Workspace Structure
 
 ```
-web-page-plugin/
+web-fetch-runner/
 ├── crawler-common/          # Shared infrastructure (WebDriver, HTML processing, HTTP client, etc.)
 ├── plugins/
 │   ├── rss-feed-checker/         # RssFeedFetcher plugin
@@ -76,11 +76,32 @@ cargo test -p rss-feed-checker
 cargo test -p rss-feed-checker -- --ignored   # Includes integration tests against real sites
 ```
 
-### Release Procedure
+## Distribution
 
-1. Merge the release target changes into `main`
-2. Let the `Release Plugins` workflow run automatically, or trigger it manually with `workflow_dispatch`
-3. The workflow compresses each shared library from `target/release/` and uploads the artifacts to a tagged GitHub Release
+Each [GitHub Release](https://github.com/jobworkerp-rs/web-fetch-runner/releases) ships every plugin for each supported platform, compressed with xz, together with `THIRD-PARTY-LICENSES.txt` (the licenses of the statically linked Rust crates) and `SHA256SUMS`.
+
+| Plugin | Linux x86_64 | Linux aarch64 | macOS arm64 |
+|---|---|---|---|
+| rss-feed-checker | `rss_feed_checker-x86_64-linux.so.xz` | `rss_feed_checker-aarch64-linux.so.xz` | `rss_feed_checker-aarch64-darwin.dylib.xz` |
+| listing-page-extractor | `listing_page_extractor-x86_64-linux.so.xz` | `listing_page_extractor-aarch64-linux.so.xz` | `listing_page_extractor-aarch64-darwin.dylib.xz` |
+| browse-page | `browse_page-x86_64-linux.so.xz` | `browse_page-aarch64-linux.so.xz` | `browse_page-aarch64-darwin.dylib.xz` |
+| extract-content | `extract_content-x86_64-linux.so.xz` | `extract_content-aarch64-linux.so.xz` | `extract_content-aarch64-darwin.dylib.xz` |
+
+Requirements:
+
+- Linux: glibc 2.39 or later (e.g. Ubuntu 24.04, Debian 13). The plugins link only the C runtime (glibc, libgcc) dynamically; TLS uses rustls, so OpenSSL is not needed.
+- macOS: Apple Silicon, macOS 11.0 or later.
+
+Asset names carry no version, so the latest release is always at a fixed URL:
+
+```bash
+curl -fsSLO https://github.com/jobworkerp-rs/web-fetch-runner/releases/latest/download/extract_content-x86_64-linux.so.xz
+curl -fsSLO https://github.com/jobworkerp-rs/web-fetch-runner/releases/latest/download/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+# Optional: verify the build provenance
+gh attestation verify extract_content-x86_64-linux.so.xz --repo jobworkerp-rs/web-fetch-runner
+xz -d extract_content-x86_64-linux.so.xz
+```
 
 ## Plugin Interface
 
@@ -121,4 +142,4 @@ Shared infrastructure used by all plugins:
 
 ## License
 
-MIT
+MIT (see [LICENSE](LICENSE)).

@@ -33,6 +33,7 @@ message ExtractContentSettings {
     HttpClientSettings client_settings = 2;
     WebdriverSettings webdriver_settings = 3;
   }
+  optional bool check_robots_txt = 4; // Check robots.txt before fetching (default: false)
   message SelectorRule {
     string title_selector = 1;           // Title extraction selector
     SelectorType title_selector_type = 2;
@@ -65,7 +66,7 @@ message ExtractContentResult {
 ## Processing Flow
 
 ```
-URL → robots.txt check → Fetch HTML (HTTP or WebDriver)
+URL → robots.txt check (if check_robots_txt=true) → Fetch HTML (HTTP or WebDriver)
   → Branch:
     A. With selector_rule:
        → Extract title via title_selector

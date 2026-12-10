@@ -3,6 +3,8 @@ name = "extract-content"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
+publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -27,3 +29,6 @@ scraper = "0.23"
 
 [build-dependencies]
 prost-build = { workspace = true }
+
+[dev-dependencies]
+crawler-common = { path = "../../crawler-common", features = ["test-util"] }

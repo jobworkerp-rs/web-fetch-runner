@@ -33,6 +33,7 @@ message ExtractContentSettings {
     HttpClientSettings client_settings = 2;
     WebdriverSettings webdriver_settings = 3;
   }
+  optional bool check_robots_txt = 4; // 取得前に robots.txt をチェックする（デフォルト: false）
   message SelectorRule {
     string title_selector = 1;           // タイトル抽出セレクタ
     SelectorType title_selector_type = 2;
@@ -65,7 +66,7 @@ message ExtractContentResult {
 ## 処理フロー
 
 ```
-URL → robots.txt チェック → HTML 取得 (HTTP or WebDriver)
+URL → robots.txt チェック（check_robots_txt=true の場合）→ HTML 取得 (HTTP or WebDriver)
   → 分岐:
     A. セレクタ指定時:
        → title_selector でタイトル抽出

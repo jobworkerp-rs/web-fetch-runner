@@ -107,7 +107,8 @@ impl PluginV2 for WebPageBrowserPlugin {
                     }
                     None => PageBrowser::new_http(None, None)
                         .map_err(|e| format!("Failed to create default HTTP client: {e}"))?,
-                };
+                }
+                .with_robots_txt_check(settings.check_robots_txt.unwrap_or(false));
                 Ok::<_, String>((settings, Arc::new(browser)))
             })
             .await

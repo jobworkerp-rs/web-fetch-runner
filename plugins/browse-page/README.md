@@ -30,7 +30,7 @@ enum ExtractionType {
   TEXT_WITH_READABILITY = 1; // Readability → text
   HTML_WITH_READABILITY = 2; // Readability → clean HTML
   MD_WITH_READABILITY = 3;   // Readability → Markdown
-  MARKDOWN = 4;              // html2md → Markdown
+  MARKDOWN = 4;              // HTML → Markdown
 }
 ```
 
@@ -42,6 +42,7 @@ message BrowsePageSettings {
     HttpClientSettings client_settings = 1;    // For static pages
     WebdriverSettings webdriver_settings = 2;  // For dynamic pages
   }
+  optional bool check_robots_txt = 3; // Check robots.txt before fetching (default: false)
 }
 ```
 
@@ -59,7 +60,7 @@ message BrowsePageResult {
 ## Processing Flow
 
 ```
-URL → robots.txt check → Fetch HTML (HTTP or WebDriver)
+URL → robots.txt check (if check_robots_txt=true) → Fetch HTML (HTTP or WebDriver)
   → ContentProcessor extraction (conversion per ExtractionType)
   → Screenshot capture (if WebDriver + with_screenshot=true)
   → Return BrowsePageResult

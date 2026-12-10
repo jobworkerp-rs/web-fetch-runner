@@ -1,7 +1,7 @@
 use crate::protobuf::{extract_content_settings::SelectorRule, ExtractContentResult};
 use crawler_common::web::{
-    webdriver_config_from_settings, ExtractWithSession, HtmlProcessor, HttpClient,
-    ReadabilityService, SelectorType, WebDriverManager, WebdriverSettingsParams,
+    webdriver_config_from_settings, ExtractWithSession, HtmlProcessor, HttpClient, RobotsTxtPolicy,
+    SelectorType, WebDriverManager, WebdriverSettingsParams,
 };
 use crawler_common::{CrawlerError, CrawlerResult};
 use net_utils::net::webdriver::UseWebDriver;
@@ -18,7 +18,7 @@ pub struct ContentExtractor {
     fetch_mode: FetchMode,
     selector_rule: Option<SelectorRule>,
     html_processor: HtmlProcessor,
-    readability_service: ReadabilityService,
+    robots_txt_policy: RobotsTxtPolicy,
 }
 
 impl ContentExtractor {
@@ -32,7 +32,7 @@ impl ContentExtractor {
             fetch_mode: FetchMode::Http(client),
             selector_rule,
             html_processor: HtmlProcessor::new(),
-            readability_service: ReadabilityService::new(),
+            robots_txt_policy: RobotsTxtPolicy::default(),
         })
     }
 
@@ -46,8 +46,14 @@ impl ContentExtractor {
             fetch_mode: FetchMode::WebDriver(manager),
             selector_rule,
             html_processor: HtmlProcessor::new(),
-            readability_service: ReadabilityService::new(),
+            robots_txt_policy: RobotsTxtPolicy::default(),
         })
+    }
+
+    /// Enable or disable the robots.txt check performed before each fetch.
+    pub fn with_robots_txt_check(mut self, enabled: bool) -> Self {
+        self.robots_txt_policy = RobotsTxtPolicy::new(enabled);
+        self
     }
 
     pub fn selector_rule(&self) -> Option<&SelectorRule> {
@@ -66,18 +72,8 @@ impl ContentExtractor {
         url: &str,
         selector_rule: Option<&SelectorRule>,
     ) -> CrawlerResult<ExtractContentResult> {
-        // 1. robots.txt check
-        if !self
-            .readability_service
-            .check_robots_txt_permission(url)
-            .await?
-        {
-            return Err(CrawlerError::Configuration(format!(
-                "Access denied by robots.txt for URL: {url}"
-            )));
-        }
+        self.robots_txt_policy.ensure_allowed(url).await?;
 
-        // 2. Strategy dispatch based on fetch mode and selector availability
         if let Some(setting) = selector_rule {
             match &self.fetch_mode {
                 FetchMode::Http(client) => {
@@ -537,12 +533,7 @@ mod tests {
 
     #[test]
     fn test_extract_default_with_html() {
-        let extractor = ContentExtractor {
-            fetch_mode: FetchMode::Http(HttpClient::new(None, None).unwrap()),
-            selector_rule: None,
-            html_processor: HtmlProcessor::new(),
-            readability_service: ReadabilityService::new(),
-        };
+        let extractor = ContentExtractor::new_http(None, None, None).unwrap();
 
         let html = r#"
         <html>
@@ -563,12 +554,7 @@ mod tests {
 
     #[test]
     fn test_extract_with_selectors_http() {
-        let extractor = ContentExtractor {
-            fetch_mode: FetchMode::Http(HttpClient::new(None, None).unwrap()),
-            selector_rule: None,
-            html_processor: HtmlProcessor::new(),
-            readability_service: ReadabilityService::new(),
-        };
+        let extractor = ContentExtractor::new_http(None, None, None).unwrap();
 
         let html = r#"
         <html>

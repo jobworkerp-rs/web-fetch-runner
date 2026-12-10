@@ -1,106 +1,277 @@
-name: Release Plugins
+name: Release
 
+# Maintained in the private source repository and published here by its
+# release sync together with the rest of .github/; edit it there, not here.
+# The release sync pushes a vMAJOR.MINOR.PATCH tag, which builds the plugin
+# libraries for every supported platform and attaches them (xz-compressed),
+# the third-party license listing, SHA256SUMS and build provenance
+# attestations to the GitHub Release for the tag. Tests run in the private CI
+# before a release is tagged; this workflow only builds, so that the build of
+# every published artifact is publicly visible.
+#
+# Only a tag push (which needs write access) may start this workflow, the
+# build jobs get a read-only token and run on GitHub-hosted runners only, and
+# every job is limited to GitHub so that the private source, which tracks this
+# file, never runs it. The private source checks these rules on every change.
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+# A re-pushed tag re-runs this; let a fresh run supersede an in-flight one
+# without cancelling (avoid a half-uploaded release).
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+# `shell: bash` makes every step run as `bash -e -o pipefail`.
+defaults:
+  run:
+    shell: bash
 
 env:
   CARGO_TERM_COLOR: always
-  RUST_BACKTRACE: 1
-
-permissions:
-  contents: write
+  CARGO_INCREMENTAL: '0'
+  RUST_BACKTRACE: '1'
+  # Released plugins as package:library pairs, built by one cargo invocation.
+  PLUGINS: >-
+    rss-feed-checker:rss_feed_checker
+    listing-page-extractor:listing_page_extractor
+    browse-page:browse_page
+    extract-content:extract_content
 
 jobs:
-  build-and-publish:
-    name: Build and Publish
+  # The license listing of every crate linked into the plugins, shipped with
+  # each release. It fails on a license about.toml does not accept.
+  licenses:
+    name: Third-party licenses
     if: github.server_url == 'https://github.com'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install system dependencies
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - name: Install cargo-about
+        uses: sutr-app/portable-binary-release/install-cargo-about@5d418450aa2aabbdf39c21e44c5696bc695ab594 # v1.0.2
+
+      - name: Generate license listing
         run: |
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler clang mold xz-utils
+          mkdir -p dist
+          bash scripts/generate-third-party-licenses.sh dist/THIRD-PARTY-LICENSES.txt
 
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo registry
-        uses: actions/cache@v4
+      - name: Upload license listing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
+          name: third-party-licenses
+          path: dist/THIRD-PARTY-LICENSES.txt
+          if-no-files-found: error
 
-      - name: Cache cargo git
-        uses: actions/cache@v4
+  build:
+    name: Build ${{ matrix.name }}
+    if: github.server_url == 'https://github.com'
+    needs: licenses
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built on Ubuntu 24.04, which sets the glibc floor to 2.39 that the
+          # plugin check enforces and README.md documents. Each is built
+          # natively on its architecture.
+          - name: linux-x86_64
+            runs_on: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            lib_ext: so
+            asset_suffix: -x86_64-linux
+          - name: linux-aarch64
+            runs_on: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            lib_ext: so
+            asset_suffix: -aarch64-linux
+          # 11.0 is the oldest macOS Rust supports on Apple Silicon.
+          - name: darwin-arm64
+            runs_on: macos-15
+            target: aarch64-apple-darwin
+            lib_ext: dylib
+            asset_suffix: -aarch64-darwin
+            extra_env: MACOSX_DEPLOYMENT_TARGET=11.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ~/.cargo/git
-          key: ${{ runner.os }}-cargo-git-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-git-
+          persist-credentials: false
 
-      - name: Cache target directory
-        uses: actions/cache@v4
-        with:
-          path: target
-          key: ${{ runner.os }}-target-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-target-
-
-      - name: Build
-        run: cargo build --workspace --release
-
-      - name: Run tests
-        run: cargo test --workspace --release -- --test-threads=1
-
-      - name: Generate tag
-        id: tag
+      - name: Export platform settings
+        env:
+          EXTRA_ENV: ${{ matrix.extra_env }}
         run: |
-          TAG_VERSION=$(git show --no-patch --no-notes --pretty='%ci' HEAD | sed -e 's/^\([0-9]\+\)\-\([0-9]\+\)\-\([0-9]\+\)\s\([0-9]\+\):\([0-9]\+\):\([0-9]\+\).*$/\1\2\3_\4\5\6/')
-          echo "tag=$TAG_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Generated tag: $TAG_VERSION"
-
-      - name: Prepare artifacts
-        run: |
-          ARCH=$(uname -m)
-          OS=$(uname -s | tr '[:upper:]' '[:lower:]')
-          PLATFORM="${ARCH}-${OS}"
-
-          mkdir -p artifacts
-          for f in \
-            target/release/librss_feed_checker.so \
-            target/release/libbrowse_page.so \
-            target/release/libextract_content.so \
-            target/release/liblisting_page_extractor.so
-          do
-            if [ ! -f "$f" ]; then
-              echo "ERROR: $f not found"
-              exit 1
-            fi
-
-            base=$(basename "$f" .so)
-            dest="artifacts/${base}-${PLATFORM}.so.xz"
-            xz -c -9 "$f" > "$dest"
-            echo "Compressed: $f -> $dest"
+          for kv in ${EXTRA_ENV}; do
+            echo "${kv}" >>"${GITHUB_ENV}"
           done
 
-      - name: Publish to GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ vars.GH_RELEASE_REPO || github.repository }}
-          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+      # .cargo/config.toml links x86_64 Linux builds with clang and mold.
+      - name: Install linker
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
-          gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1 || \
-            gh release create "$RELEASE_TAG" --repo "$GH_REPO" --title "$RELEASE_TAG" --notes "Build $RELEASE_TAG"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang mold
 
-          gh release upload "$RELEASE_TAG" artifacts/*.so.xz --repo "$GH_REPO" --clobber
+      - name: Install protoc
+        uses: sutr-app/portable-binary-release/install-protoc@5d418450aa2aabbdf39c21e44c5696bc695ab594 # v1.0.2
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      # No Rust cache: GitHub scopes caches to the ref, and a tag-only
+      # workflow can never restore what a previous tag saved.
+      - name: Show build environment
+        env:
+          EXTRA_ENV: ${{ matrix.extra_env }}
+        run: |
+          uname -a
+          if [ "$(uname -s)" = Darwin ]; then
+            sw_vers
+            xcrun --show-sdk-version || true
+          else
+            grep -E '^(NAME|VERSION)=' /etc/os-release
+            # sed reads all input: `head` could SIGPIPE the writer under pipefail.
+            ldd --version | sed -n 1p
+          fi
+          rustc --version --verbose
+          "${PROTOC}" --version
+          echo "platform settings: ${EXTRA_ENV}"
+
+      - name: Build plugins
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          packages=()
+          for plugin in ${PLUGINS}; do
+            packages+=(-p "${plugin%%:*}")
+          done
+          cargo build --release --locked --lib --target "${TARGET}" "${packages[@]}"
+
+      # The plugin check below runs on these staged files, so what is checked
+      # is exactly what is shipped. Compressed in the publish job, where xz is
+      # known to be available.
+      - name: Stage plugins under their release names
+        id: staged
+        env:
+          TARGET: ${{ matrix.target }}
+          LIB_EXT: ${{ matrix.lib_ext }}
+          ASSET_SUFFIX: ${{ matrix.asset_suffix }}
+        run: |
+          mkdir -p dist
+          echo 'files<<EOF' >>"${GITHUB_OUTPUT}"
+          for plugin in ${PLUGINS}; do
+            lib=${plugin#*:}
+            staged="dist/${lib}${ASSET_SUFFIX}.${LIB_EXT}"
+            cp "target/${TARGET}/release/lib${lib}.${LIB_EXT}" "${staged}"
+            echo "${staged}" >>"${GITHUB_OUTPUT}"
+          done
+          echo EOF >>"${GITHUB_OUTPUT}"
+          ls -l dist
+
+      # What makes a release unusable on the user's machine: the jobworkerp
+      # plugin entry points missing, a glibc newer than the documented floor,
+      # or a dependency beyond the C runtime every glibc system provides
+      # (Linux) or the system libraries (macOS). TLS is rustls only, so a
+      # dependency on the host's OpenSSL is rejected as well.
+      - name: Verify plugins
+        uses: sutr-app/portable-binary-release/verify-binary@5d418450aa2aabbdf39c21e44c5696bc695ab594 # v1.0.2
+        with:
+          files: ${{ steps.staged.outputs.files }}
+          kind: shared-library
+          max-glibc: '2.39'
+          macos-deployment-target: ${{ env.MACOSX_DEPLOYMENT_TARGET }}
+          required-symbols: load_multi_method_plugin_v2 free_multi_method_plugin_v2
+          forbidden-deps: libssl* libcrypto*
+          allowed-deps: >-
+            libc.so.6 libm.so.6 libpthread.so.0 libdl.so.2 librt.so.1 libgcc_s.so.1
+            ld-linux-x86-64.so.2 ld-linux-aarch64.so.1
+            /usr/lib/* /System/Library/*
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  # Holds the release write token and signs the provenance of what the build
+  # jobs produced.
+  publish:
+    name: Publish GitHub Release
+    if: github.server_url == 'https://github.com'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Every build's plugins and the license listing, in one directory.
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      # The sync commit body lists the changes since the previous public
+      # release and ends with an "Upstream-Tag: <tag>" trailer. A tag on an
+      # older sync commit means the release had no public source changes.
+      - name: Compress plugins and write checksums and release notes
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          ls -l dist
+          xz -9 -T0 dist/*.so dist/*.dylib
+          (cd dist && sha256sum -- *.xz THIRD-PARTY-LICENSES.txt >SHA256SUMS && cat SHA256SUMS)
+          message=$(git log -1 --format=%B HEAD)
+          if printf '%s\n' "${message}" | grep -Fqx "Upstream-Tag: ${TAG_NAME}"; then
+            printf '%s\n' "${message}" | awk 'NR > 2 && !/^Upstream-Tag: /' >release-notes.md
+          else
+            echo "No source changes since the previous release." >release-notes.md
+          fi
+          cat release-notes.md
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.xz
+            dist/THIRD-PARTY-LICENSES.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          body_path: release-notes.md
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.xz
+            dist/THIRD-PARTY-LICENSES.txt
+            dist/SHA256SUMS

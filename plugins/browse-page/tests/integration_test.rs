@@ -4,6 +4,7 @@ use browse_page::protobuf::{
     BrowsePageSettings,
 };
 use browse_page::WebPageBrowserPlugin;
+use crawler_common::testing::{start_test_server, DISALLOW_ALL_ROBOTS_TXT};
 use crawler_common::web::ExtractionType;
 use jobworkerp_plugin_abi::PluginV2;
 use prost::Message;
@@ -35,6 +36,7 @@ fn test_plugin_v2_empty_url_error() {
             .load(
                 BrowsePageSettings {
                     fetch_settings: None,
+                    check_robots_txt: None,
                 }
                 .encode_to_vec(),
             )
@@ -146,6 +148,7 @@ fn test_plugin_e2e_http_mode() {
                     },
                 ),
             ),
+            check_robots_txt: None,
         };
         plugin.load(settings.encode_to_vec()).await.unwrap();
 
@@ -220,4 +223,104 @@ async fn test_webdriver_mode_screenshot() {
         !screenshot.is_empty(),
         "screenshot data should not be empty"
     );
+}
+
+// --- robots.txt check setting (local server, no external network) ---
+
+/// Load the plugin with `settings` and run it against `url`.
+fn run_plugin(settings: BrowsePageSettings, url: &str) -> Result<Vec<u8>, String> {
+    let mut plugin = WebPageBrowserPlugin::new();
+    // The plugin runs work on its own runtime; this one only awaits the results.
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        plugin.load(settings.encode_to_vec()).await?;
+        let args = BrowsePageArgs {
+            url: url.to_string(),
+            with_screenshot: None,
+            timeout: 30,
+            extraction: ProtoExtractionType::None as i32,
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    })
+}
+
+fn assert_browsed(result: Result<Vec<u8>, String>, url: &str) {
+    let bytes = result.expect("browse should succeed");
+    let decoded = BrowsePageResult::decode(bytes.as_slice()).unwrap();
+    assert_eq!(decoded.url, url);
+    assert!(!decoded.body.is_empty(), "body should not be empty");
+}
+
+#[test]
+fn test_robots_txt_check_enabled_rejects_disallowed_url() {
+    let url = start_test_server(Some(DISALLOW_ALL_ROBOTS_TXT));
+    let settings = BrowsePageSettings {
+        check_robots_txt: Some(true),
+        ..Default::default()
+    };
+
+    let err = run_plugin(settings, &url).expect_err("robots.txt should deny access");
+    assert!(err.contains("robots.txt"), "unexpected error: {err}");
+}
+
+#[test]
+fn test_robots_txt_check_is_disabled_by_default() {
+    let url = start_test_server(Some(DISALLOW_ALL_ROBOTS_TXT));
+
+    assert_browsed(run_plugin(BrowsePageSettings::default(), &url), &url);
+    assert_browsed(
+        run_plugin(
+            BrowsePageSettings {
+                check_robots_txt: Some(false),
+                ..Default::default()
+            },
+            &url,
+        ),
+        &url,
+    );
+}
+
+#[test]
+fn test_settings_schema_check_robots_txt_is_optional() {
+    let plugin = WebPageBrowserPlugin::new();
+    let schema: serde_json::Value =
+        serde_json::from_str(&plugin.settings_schema()).expect("valid JSON schema");
+
+    assert!(
+        schema["properties"]["check_robots_txt"].is_object(),
+        "check_robots_txt should exist in schema properties: {schema}"
+    );
+    if let Some(required) = schema["required"].as_array() {
+        assert!(
+            !required
+                .iter()
+                .any(|v| v.as_str() == Some("check_robots_txt")),
+            "check_robots_txt must not be required in settings_schema: {schema}"
+        );
+    }
+}
+
+#[test]
+fn test_settings_json_deserialize_omitted_check_robots_txt() {
+    let empty: BrowsePageSettings = serde_json::from_str("{}")
+        .expect("settings JSON without check_robots_txt should deserialize");
+    assert_eq!(empty.check_robots_txt, None);
+
+    let enabled: BrowsePageSettings =
+        serde_json::from_str(r#"{"check_robots_txt": true}"#).unwrap();
+    assert_eq!(enabled.check_robots_txt, Some(true));
+
+    let disabled: BrowsePageSettings =
+        serde_json::from_str(r#"{"check_robots_txt": false}"#).unwrap();
+    assert_eq!(disabled.check_robots_txt, Some(false));
 }

@@ -20,6 +20,9 @@ pub enum CrawlerError {
     #[error("RSS processing error: {0}")]
     RssProcessing(String),
 
+    #[error("Access denied by robots.txt for URL: {0}")]
+    RobotsTxtDisallowed(String),
+
     #[error("No content found")]
     NoContentFound,
 

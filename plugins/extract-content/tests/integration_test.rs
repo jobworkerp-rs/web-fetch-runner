@@ -1,3 +1,4 @@
+use crawler_common::testing::{start_test_server, DISALLOW_ALL_ROBOTS_TXT};
 use extract_content::extractor::ContentExtractor;
 use extract_content::protobuf::{
     extract_content_args::SelectorRule as ArgsSelectorRule,
@@ -37,6 +38,7 @@ fn test_plugin_v2_empty_url_error() {
                 ExtractContentSettings {
                     selector_rule: None,
                     fetch_settings: None,
+                    check_robots_txt: None,
                 }
                 .encode_to_vec(),
             )
@@ -138,6 +140,7 @@ fn test_plugin_e2e_http_default() {
                 user_agent: Some("E2ETestAgent/1.0".to_string()),
                 timeout_seconds: Some(30),
             })),
+            check_robots_txt: None,
         };
         plugin.load(settings.encode_to_vec()).await.unwrap();
 
@@ -187,6 +190,7 @@ fn test_plugin_e2e_http_with_selector() {
                 user_agent: Some("E2ETestAgent/1.0".to_string()),
                 timeout_seconds: Some(30),
             })),
+            check_robots_txt: None,
         };
         plugin.load(settings.encode_to_vec()).await.unwrap();
 
@@ -223,6 +227,7 @@ fn test_plugin_e2e_args_selector_rule() {
                 user_agent: Some("E2ETestAgent/1.0".to_string()),
                 timeout_seconds: Some(30),
             })),
+            check_robots_txt: None,
         };
         plugin.load(settings.encode_to_vec()).await.unwrap();
 
@@ -309,4 +314,102 @@ async fn test_webdriver_css_selector_extraction() {
 
     assert!(!result.title.is_empty());
     assert!(!result.content.is_empty());
+}
+
+// --- robots.txt check setting (local server, no external network) ---
+
+/// Load the plugin with `settings` and run it against `url`.
+fn run_plugin(settings: ExtractContentSettings, url: &str) -> Result<Vec<u8>, String> {
+    let mut plugin = WebPageContentExtractorPlugin::new();
+    // The plugin runs work on its own runtime; this one only awaits the results.
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        plugin.load(settings.encode_to_vec()).await?;
+        let args = ExtractContentArgs {
+            url: url.to_string(),
+            selector_rule: None,
+        };
+        plugin
+            .run(
+                args.encode_to_vec(),
+                HashMap::new(),
+                Some("run".to_string()),
+            )
+            .await
+            .0
+    })
+}
+
+fn assert_extracted(result: Result<Vec<u8>, String>, url: &str) {
+    let bytes = result.expect("extraction should succeed");
+    let decoded = ExtractContentResult::decode(bytes.as_slice()).unwrap();
+    assert_eq!(decoded.url, url);
+    assert!(!decoded.content.is_empty(), "content should not be empty");
+}
+
+#[test]
+fn test_robots_txt_check_enabled_rejects_disallowed_url() {
+    let url = start_test_server(Some(DISALLOW_ALL_ROBOTS_TXT));
+    let settings = ExtractContentSettings {
+        check_robots_txt: Some(true),
+        ..Default::default()
+    };
+
+    let err = run_plugin(settings, &url).expect_err("robots.txt should deny access");
+    assert!(err.contains("robots.txt"), "unexpected error: {err}");
+}
+
+#[test]
+fn test_robots_txt_check_is_disabled_by_default() {
+    let url = start_test_server(Some(DISALLOW_ALL_ROBOTS_TXT));
+
+    assert_extracted(run_plugin(ExtractContentSettings::default(), &url), &url);
+    assert_extracted(
+        run_plugin(
+            ExtractContentSettings {
+                check_robots_txt: Some(false),
+                ..Default::default()
+            },
+            &url,
+        ),
+        &url,
+    );
+}
+
+#[test]
+fn test_settings_schema_check_robots_txt_is_optional() {
+    let plugin = WebPageContentExtractorPlugin::new();
+    let schema: serde_json::Value =
+        serde_json::from_str(&plugin.settings_schema()).expect("valid JSON schema");
+
+    assert!(
+        schema["properties"]["check_robots_txt"].is_object(),
+        "check_robots_txt should exist in schema properties: {schema}"
+    );
+    if let Some(required) = schema["required"].as_array() {
+        assert!(
+            !required
+                .iter()
+                .any(|v| v.as_str() == Some("check_robots_txt")),
+            "check_robots_txt must not be required in settings_schema: {schema}"
+        );
+    }
+}
+
+#[test]
+fn test_settings_json_deserialize_omitted_check_robots_txt() {
+    let empty: ExtractContentSettings = serde_json::from_str("{}")
+        .expect("settings JSON without check_robots_txt should deserialize");
+    assert_eq!(empty.check_robots_txt, None);
+
+    let enabled: ExtractContentSettings =
+        serde_json::from_str(r#"{"check_robots_txt": true}"#).unwrap();
+    assert_eq!(enabled.check_robots_txt, Some(true));
+
+    let disabled: ExtractContentSettings =
+        serde_json::from_str(r#"{"check_robots_txt": false}"#).unwrap();
+    assert_eq!(disabled.check_robots_txt, Some(false));
 }

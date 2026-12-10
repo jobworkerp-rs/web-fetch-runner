@@ -1,4 +1,4 @@
-# web-page-plugin
+# web-fetch-runner
 
 [jobworkerp](https://github.com/jobworkerp-rs/jobworkerp-rs) ジョブキュー向けの Web コンテンツ処理プラグイン集。
 
@@ -25,7 +25,7 @@
 ## ワークスペース構成
 
 ```
-web-page-plugin/
+web-fetch-runner/
 ├── crawler-common/          # 共通インフラ（WebDriver, HTML処理, HTTP クライアント等）
 ├── plugins/
 │   ├── rss-feed-checker/         # RssFeedFetcher プラグイン
@@ -76,11 +76,32 @@ cargo test -p rss-feed-checker
 cargo test -p rss-feed-checker -- --ignored   # 実サイトへの結合テスト含む
 ```
 
-### Release 手順
+## 配布物
 
-1. `main` に release 対象の変更を反映する
-2. GitHub Actions で `Release Plugins` を自動実行、または `workflow_dispatch` で手動実行する
-3. workflow は `target/release/` 配下の各プラグイン共有ライブラリを圧縮し、タグ付き GitHub Release にアップロードする
+[GitHub Release](https://github.com/jobworkerp-rs/web-fetch-runner/releases) には、対応する各プラットフォーム向けの全プラグインを xz で圧縮して添付している。あわせて `THIRD-PARTY-LICENSES.txt`（静的リンクしている Rust crate のライセンス一覧）と `SHA256SUMS` も添付する。
+
+| プラグイン | Linux x86_64 | Linux aarch64 | macOS arm64 |
+|---|---|---|---|
+| rss-feed-checker | `rss_feed_checker-x86_64-linux.so.xz` | `rss_feed_checker-aarch64-linux.so.xz` | `rss_feed_checker-aarch64-darwin.dylib.xz` |
+| listing-page-extractor | `listing_page_extractor-x86_64-linux.so.xz` | `listing_page_extractor-aarch64-linux.so.xz` | `listing_page_extractor-aarch64-darwin.dylib.xz` |
+| browse-page | `browse_page-x86_64-linux.so.xz` | `browse_page-aarch64-linux.so.xz` | `browse_page-aarch64-darwin.dylib.xz` |
+| extract-content | `extract_content-x86_64-linux.so.xz` | `extract_content-aarch64-linux.so.xz` | `extract_content-aarch64-darwin.dylib.xz` |
+
+動作要件:
+
+- Linux: glibc 2.39 以降（例: Ubuntu 24.04、Debian 13）。動的リンクするのは C ランタイム（glibc、libgcc）だけで、TLS は rustls を使うため OpenSSL は不要。
+- macOS: Apple Silicon の macOS 11.0 以降。
+
+asset 名に版を含めないため、最新版は常に同じ URL で取得できる。
+
+```bash
+curl -fsSLO https://github.com/jobworkerp-rs/web-fetch-runner/releases/latest/download/extract_content-x86_64-linux.so.xz
+curl -fsSLO https://github.com/jobworkerp-rs/web-fetch-runner/releases/latest/download/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+# 任意: ビルドの provenance を検証する
+gh attestation verify extract_content-x86_64-linux.so.xz --repo jobworkerp-rs/web-fetch-runner
+xz -d extract_content-x86_64-linux.so.xz
+```
 
 ## プラグインインターフェース
 
@@ -121,4 +142,4 @@ browse-page / extract-content / listing-page-extractor は `oneof fetch_settings
 
 ## ライセンス
 
-MIT
+MIT（[LICENSE](LICENSE) を参照）
