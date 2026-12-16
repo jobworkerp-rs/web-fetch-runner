@@ -78,7 +78,7 @@ cargo test -p rss-feed-checker -- --ignored   # 実サイトへの結合テス�
 
 ## 配布物
 
-[GitHub Release](https://github.com/jobworkerp-rs/web-fetch-runner/releases) には、対応する各プラットフォーム向けの全プラグインを xz で圧縮して添付している。あわせて `THIRD-PARTY-LICENSES.txt`（静的リンクしている Rust crate のライセンス一覧）と `SHA256SUMS` も添付する。
+[GitHub Release](https://github.com/jobworkerp-rs/web-fetch-runner/releases) には、対応する各プラットフォーム向けの全プラグインを xz で圧縮して添付している。あわせて `THIRD-PARTY-LICENSES.txt`（静的リンクしている Rust crate のライセンス一覧）、[jobworkerp のプラグインのレジストリ](https://github.com/jobworkerp-rs/jobworkerp-plugin-registry)向けの manifest（`jobworkerp-plugin.<id>.json`）、`SHA256SUMS` も添付する。
 
 | プラグイン | Linux x86_64 | Linux aarch64 | macOS arm64 |
 |---|---|---|---|
@@ -91,6 +91,15 @@ cargo test -p rss-feed-checker -- --ignored   # 実サイトへの結合テス�
 
 - Linux: glibc 2.39 以降（例: Ubuntu 24.04、Debian 13）。動的リンクするのは C ランタイム（glibc、libgcc）だけで、TLS は rustls を使うため OpenSSL は不要。
 - macOS: Apple Silicon の macOS 11.0 以降。
+
+レジストリには、各プラグインを次の id と runner 名で載せる（runner 名は、`PLUGINS_RUNNER_DIR` から読み込んだときにプラグインが名乗る名前と同じ）。定義は `plugin-variants/` にある。
+
+| プラグイン | レジストリの id | runner 名 |
+|---|---|---|
+| rss-feed-checker | `rss-feed-fetcher` | `RssFeedFetcher` |
+| listing-page-extractor | `web-listing-page-extractor` | `WebListingPageExtractor` |
+| browse-page | `web-page-browser` | `WebPageBrowser` |
+| extract-content | `web-page-content-extractor` | `WebPageContentExtractor` |
 
 asset 名に版を含めないため、最新版は常に同じ URL で取得できる。
 

@@ -1,0 +1,25 @@
+{
+  "id": "web-listing-page-extractor",
+  "runner_name": "WebListingPageExtractor",
+  "abi": { "major": 1, "minor": 1 },
+  "variants": [
+    {
+      "name": "cpu",
+      "target": "x86_64-unknown-linux-gnu",
+      "asset": "listing_page_extractor-x86_64-linux.so.xz",
+      "file_name": "liblisting_page_extractor.so"
+    },
+    {
+      "name": "cpu",
+      "target": "aarch64-unknown-linux-gnu",
+      "asset": "listing_page_extractor-aarch64-linux.so.xz",
+      "file_name": "liblisting_page_extractor.so"
+    },
+    {
+      "name": "cpu",
+      "target": "aarch64-apple-darwin",
+      "asset": "listing_page_extractor-aarch64-darwin.dylib.xz",
+      "file_name": "liblisting_page_extractor.dylib"
+    }
+  ]
+}

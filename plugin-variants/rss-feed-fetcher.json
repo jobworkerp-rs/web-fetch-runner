@@ -1,0 +1,25 @@
+{
+  "id": "rss-feed-fetcher",
+  "runner_name": "RssFeedFetcher",
+  "abi": { "major": 1, "minor": 1 },
+  "variants": [
+    {
+      "name": "cpu",
+      "target": "x86_64-unknown-linux-gnu",
+      "asset": "rss_feed_checker-x86_64-linux.so.xz",
+      "file_name": "librss_feed_checker.so"
+    },
+    {
+      "name": "cpu",
+      "target": "aarch64-unknown-linux-gnu",
+      "asset": "rss_feed_checker-aarch64-linux.so.xz",
+      "file_name": "librss_feed_checker.so"
+    },
+    {
+      "name": "cpu",
+      "target": "aarch64-apple-darwin",
+      "asset": "rss_feed_checker-aarch64-darwin.dylib.xz",
+      "file_name": "librss_feed_checker.dylib"
+    }
+  ]
+}

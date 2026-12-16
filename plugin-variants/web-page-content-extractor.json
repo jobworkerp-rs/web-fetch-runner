@@ -1,0 +1,25 @@
+{
+  "id": "web-page-content-extractor",
+  "runner_name": "WebPageContentExtractor",
+  "abi": { "major": 1, "minor": 1 },
+  "variants": [
+    {
+      "name": "cpu",
+      "target": "x86_64-unknown-linux-gnu",
+      "asset": "extract_content-x86_64-linux.so.xz",
+      "file_name": "libextract_content.so"
+    },
+    {
+      "name": "cpu",
+      "target": "aarch64-unknown-linux-gnu",
+      "asset": "extract_content-aarch64-linux.so.xz",
+      "file_name": "libextract_content.so"
+    },
+    {
+      "name": "cpu",
+      "target": "aarch64-apple-darwin",
+      "asset": "extract_content-aarch64-darwin.dylib.xz",
+      "file_name": "libextract_content.dylib"
+    }
+  ]
+}

@@ -16,7 +16,7 @@ jobworkerp-plugin-abi = { workspace = true }
 net-utils = { workspace = true }
 
 anyhow = { workspace = true }
-base64 = "0.22"
+base64 = "0.23"
 prost = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }

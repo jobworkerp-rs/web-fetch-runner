@@ -78,7 +78,7 @@ cargo test -p rss-feed-checker -- --ignored   # Includes integration tests again
 
 ## Distribution
 
-Each [GitHub Release](https://github.com/jobworkerp-rs/web-fetch-runner/releases) ships every plugin for each supported platform, compressed with xz, together with `THIRD-PARTY-LICENSES.txt` (the licenses of the statically linked Rust crates) and `SHA256SUMS`.
+Each [GitHub Release](https://github.com/jobworkerp-rs/web-fetch-runner/releases) ships every plugin for each supported platform, compressed with xz, together with `THIRD-PARTY-LICENSES.txt` (the licenses of the statically linked Rust crates), the manifests for the [jobworkerp plugin registry](https://github.com/jobworkerp-rs/jobworkerp-plugin-registry) (`jobworkerp-plugin.<id>.json`) and `SHA256SUMS`.
 
 | Plugin | Linux x86_64 | Linux aarch64 | macOS arm64 |
 |---|---|---|---|
@@ -91,6 +91,15 @@ Requirements:
 
 - Linux: glibc 2.39 or later (e.g. Ubuntu 24.04, Debian 13). The plugins link only the C runtime (glibc, libgcc) dynamically; TLS uses rustls, so OpenSSL is not needed.
 - macOS: Apple Silicon, macOS 11.0 or later.
+
+In the registry, each plugin is listed under the following id and runner name (the same name the plugin reports when loaded from `PLUGINS_RUNNER_DIR`). The definitions are in `plugin-variants/`.
+
+| Plugin | Registry id | Runner name |
+|---|---|---|
+| rss-feed-checker | `rss-feed-fetcher` | `RssFeedFetcher` |
+| listing-page-extractor | `web-listing-page-extractor` | `WebListingPageExtractor` |
+| browse-page | `web-page-browser` | `WebPageBrowser` |
+| extract-content | `web-page-content-extractor` | `WebPageContentExtractor` |
 
 Asset names carry no version, so the latest release is always at a fixed URL:
 

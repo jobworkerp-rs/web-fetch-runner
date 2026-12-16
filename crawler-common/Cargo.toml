@@ -22,11 +22,11 @@ regex = { workspace = true }
 async-trait = { workspace = true }
 
 # crawler-common specific
-scraper = "0.23"
+scraper = "0.29"
 # Its library is named `html2md`; the package key exposes it as `fast_html2md`.
-fast_html2md = { package = "fast_html2md", version = "0.0.48" }
+fast_html2md = { package = "fast_html2md", version = "0.0.66" }
 readability = { version = "^0", default-features = false }
-base64 = "0.22"
+base64 = "0.23"
 deadpool = "0.12"
 
 [features]

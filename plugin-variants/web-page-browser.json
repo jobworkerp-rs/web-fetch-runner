@@ -1,0 +1,25 @@
+{
+  "id": "web-page-browser",
+  "runner_name": "WebPageBrowser",
+  "abi": { "major": 1, "minor": 1 },
+  "variants": [
+    {
+      "name": "cpu",
+      "target": "x86_64-unknown-linux-gnu",
+      "asset": "browse_page-x86_64-linux.so.xz",
+      "file_name": "libbrowse_page.so"
+    },
+    {
+      "name": "cpu",
+      "target": "aarch64-unknown-linux-gnu",
+      "asset": "browse_page-aarch64-linux.so.xz",
+      "file_name": "libbrowse_page.so"
+    },
+    {
+      "name": "cpu",
+      "target": "aarch64-apple-darwin",
+      "asset": "browse_page-aarch64-darwin.dylib.xz",
+      "file_name": "libbrowse_page.dylib"
+    }
+  ]
+}

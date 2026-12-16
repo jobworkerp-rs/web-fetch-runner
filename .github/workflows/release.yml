@@ -4,10 +4,12 @@ name: Release
 # release sync together with the rest of .github/; edit it there, not here.
 # The release sync pushes a vMAJOR.MINOR.PATCH tag, which builds the plugin
 # libraries for every supported platform and attaches them (xz-compressed),
-# the third-party license listing, SHA256SUMS and build provenance
-# attestations to the GitHub Release for the tag. Tests run in the private CI
-# before a release is tagged; this workflow only builds, so that the build of
-# every published artifact is publicly visible.
+# the third-party license listing, the manifests for the jobworkerp plugin
+# registry (jobworkerp-plugin.<id>.json, one per plugin-variants/<id>.json),
+# SHA256SUMS and build provenance attestations to the GitHub Release for the
+# tag. Tests run in the private CI before a release is tagged; this workflow
+# only builds, so that the build of every published artifact is publicly
+# visible.
 #
 # Only a tag push (which needs write access) may start this workflow, the
 # build jobs get a read-only token and run on GitHub-hosted runners only, and
@@ -45,11 +47,13 @@ env:
 
 jobs:
   # The license listing of every crate linked into the plugins, shipped with
-  # each release. It fails on a license about.toml does not accept.
+  # each release. It fails on a license about.toml does not accept. The checks
+  # that read only the sources run here too, so that they fail before the
+  # builds.
   licenses:
-    name: Third-party licenses
+    name: Third-party licenses and source checks
     if: github.server_url == 'https://github.com'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -58,7 +62,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
 
@@ -69,6 +73,20 @@ jobs:
         run: |
           mkdir -p dist
           bash scripts/generate-third-party-licenses.sh dist/THIRD-PARTY-LICENSES.txt
+
+      # The manifests declare the ABI version of plugin-variants/; it must be
+      # the one of the jobworkerp-plugin-abi Cargo.lock pins for every build.
+      - name: Check plugin ABI version
+        uses: jobworkerp-rs/jobworkerp-plugin-registry/actions/check-plugin-abi@5a290410f626da122686af08de06d73cc0cba7bf
+        with:
+          definitions: plugin-variants/*.json
+
+      # Catches a registry action pinned by mistake to a commit off the
+      # registry's main. It runs at the pinned commit itself, so it cannot
+      # catch a tampered pin: the review of this repository keeps the pins on
+      # reviewed commits.
+      - name: Check registry action pins
+        uses: jobworkerp-rs/jobworkerp-plugin-registry/actions/check-pinned-actions@5a290410f626da122686af08de06d73cc0cba7bf
 
       - name: Upload license listing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -132,7 +150,7 @@ jobs:
         uses: sutr-app/portable-binary-release/install-protoc@5d418450aa2aabbdf39c21e44c5696bc695ab594 # v1.0.2
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
@@ -206,6 +224,13 @@ jobs:
             ld-linux-x86-64.so.2 ld-linux-aarch64.so.1
             /usr/lib/* /System/Library/*
 
+      # jobworkerp falls back to the V1 and legacy entry points, which are
+      # undefined behaviour across separately built binaries.
+      - name: Check plugin entry points
+        uses: jobworkerp-rs/jobworkerp-plugin-registry/actions/check-plugin-exports@5a290410f626da122686af08de06d73cc0cba7bf
+        with:
+          files: ${{ steps.staged.outputs.files }}
+
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -220,7 +245,7 @@ jobs:
     name: Publish GitHub Release
     if: github.server_url == 'https://github.com'
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: write
@@ -239,16 +264,27 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # The manifests record the SHA-256 and size of the uncompressed
+      # libraries, so they are written before compressing, outside dist/.
+      - name: Write the plugin manifests
+        uses: jobworkerp-rs/jobworkerp-plugin-registry/actions/plugin-manifest@5a290410f626da122686af08de06d73cc0cba7bf
+        with:
+          definitions: plugin-variants/*.json
+          tag: ${{ github.ref_name }}
+          dist: dist
+          output-dir: ${{ runner.temp }}/manifests
+
       # The sync commit body lists the changes since the previous public
       # release and ends with an "Upstream-Tag: <tag>" trailer. A tag on an
       # older sync commit means the release had no public source changes.
-      - name: Compress plugins and write checksums and release notes
+      - name: Compress plugins, add the manifests, write checksums and release notes
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           ls -l dist
           xz -9 -T0 dist/*.so dist/*.dylib
-          (cd dist && sha256sum -- *.xz THIRD-PARTY-LICENSES.txt >SHA256SUMS && cat SHA256SUMS)
+          cp "${RUNNER_TEMP}/manifests/"jobworkerp-plugin.*.json dist/
+          (cd dist && sha256sum -- *.xz THIRD-PARTY-LICENSES.txt jobworkerp-plugin.*.json >SHA256SUMS && cat SHA256SUMS)
           message=$(git log -1 --format=%B HEAD)
           if printf '%s\n' "${message}" | grep -Fqx "Upstream-Tag: ${TAG_NAME}"; then
             printf '%s\n' "${message}" | awk 'NR > 2 && !/^Upstream-Tag: /' >release-notes.md
@@ -263,9 +299,10 @@ jobs:
           subject-path: |
             dist/*.xz
             dist/THIRD-PARTY-LICENSES.txt
+            dist/jobworkerp-plugin.*.json
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
@@ -274,4 +311,5 @@ jobs:
           files: |
             dist/*.xz
             dist/THIRD-PARTY-LICENSES.txt
+            dist/jobworkerp-plugin.*.json
             dist/SHA256SUMS
