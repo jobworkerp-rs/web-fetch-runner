@@ -7,10 +7,14 @@ message ExtractContentResult {
   string url = 1;
   // Extracted page title.
   string title = 2;
-  // Extracted main content (text, HTML, or Markdown depending on extraction strategy).
+  // Extracted main content: plain text when content_selector is used, Markdown otherwise.
+  // Empty if no body was found.
   string content = 3;
   // Publication datetime as Unix timestamp (seconds since epoch). Falls back to current time.
   int64 datetime = 4;
   // Extracted tags or categories from the page.
   repeated string tags = 5;
+  // Absolute URL of the link matched by next_page_selector. Unset if there is none.
+  // The next page itself is not fetched.
+  optional string next_page_url = 6;
 }

@@ -1,7 +1,7 @@
 //! Test utilities shared across crawler plugins.
 //!
-//! Provides a minimal local HTTP server so that robots.txt-dependent behavior
-//! can be tested without relying on external network access.
+//! Provides a minimal local HTTP server so that plugins can be tested without
+//! relying on external network access.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -20,20 +20,33 @@ const TEST_PAGE_HTML: &str = "<html><head><title>Local Test Page</title></head>\
 /// so robots.txt caches keyed by URL never leak between tests. The server
 /// thread lives until the test process exits.
 pub fn start_test_server(robots_txt: Option<&'static str>) -> String {
+    serve(robots_txt, TEST_PAGE_HTML)
+}
+
+/// Like [`start_test_server`], but serves `page_html` and has no robots.txt.
+pub fn start_test_server_with_page(page_html: &'static str) -> String {
+    serve(None, page_html)
+}
+
+fn serve(robots_txt: Option<&'static str>, page_html: &'static str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind local test server");
     let addr = listener.local_addr().expect("local test server address");
 
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             // Ignore per-connection failures so one broken client does not stop the server.
-            let _ = handle_connection(stream, robots_txt);
+            let _ = handle_connection(stream, robots_txt, page_html);
         }
     });
 
     format!("http://{addr}/page")
 }
 
-fn handle_connection(stream: TcpStream, robots_txt: Option<&str>) -> std::io::Result<()> {
+fn handle_connection(
+    stream: TcpStream,
+    robots_txt: Option<&str>,
+    page_html: &str,
+) -> std::io::Result<()> {
     let mut reader = BufReader::new(&stream);
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
@@ -47,7 +60,7 @@ fn handle_connection(stream: TcpStream, robots_txt: Option<&str>) -> std::io::Re
     let (status, content_type, body) = match (path, robots_txt) {
         ("/robots.txt", Some(robots)) => ("200 OK", "text/plain", robots),
         ("/robots.txt", None) => ("404 Not Found", "text/plain", "not found"),
-        _ => ("200 OK", "text/html; charset=utf-8", TEST_PAGE_HTML),
+        _ => ("200 OK", "text/html; charset=utf-8", page_html),
     };
 
     let mut writer = &stream;

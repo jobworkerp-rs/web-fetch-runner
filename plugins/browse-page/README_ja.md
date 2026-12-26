@@ -52,7 +52,7 @@ message BrowsePageSettings {
 message BrowsePageResult {
   string url = 1;
   string title = 2;
-  string body = 3;               // ExtractionType に応じた形式
+  string body = 3;               // ExtractionType に応じた形式。テキストと Markdown では、Readability が本文を見つけられなければ空
   optional string screenshot = 4; // Base64 エンコード PNG
 }
 ```

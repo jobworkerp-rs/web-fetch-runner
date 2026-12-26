@@ -1,0 +1,15 @@
+<!-- Each SelectorRule field has a matching element. <title>, og:title and the
+     headline differ so tests can tell which one was used. -->
+<html>
+<head><title>Article | Example Site</title><meta property="og:title" content="Open Graph Title"></head>
+<body>
+<nav><a href="/">Home</a> <a href="/news">Latest News</a></nav>
+<h1 class="headline">Selected Headline</h1>
+<time class="published" datetime="2024-06-15T10:00:00Z">June 15, 2024</time>
+<article>
+<p>First paragraph of the article, long enough to be picked as the body.</p>
+<p>Second paragraph of the article, with <strong>emphasis</strong> and more text.</p>
+</article>
+<ul><li class="tag">rust</li><li class="tag">web</li></ul>
+<a class="next" href="/articles/2">Next</a>
+</body></html>

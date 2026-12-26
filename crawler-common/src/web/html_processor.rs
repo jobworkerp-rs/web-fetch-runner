@@ -1,3 +1,4 @@
+use readability::extractor::Product;
 use url::Url;
 
 use crate::error::{CrawlerError, CrawlerResult};
@@ -147,11 +148,8 @@ impl HtmlProcessor {
     }
 
     pub fn html_to_readable(&self, html: &str, url: &str) -> CrawlerResult<(String, String)> {
-        let u = Url::parse(url)
-            .map_err(|e| CrawlerError::ExtractionFailed(format!("Invalid URL: {url} - {e}")))?;
-        let cleaned = readability::extractor::extract(&mut html.as_bytes(), &u)
-            .map_err(|e| CrawlerError::Extraction(format!("Readability extraction failed: {e}")))?;
-        Ok((cleaned.title, cleaned.content))
+        let readable = extract_readable(html, url)?;
+        Ok((readable.title, readable.content))
     }
 
     pub fn html_to_readable_markdown(
@@ -159,23 +157,45 @@ impl HtmlProcessor {
         html: &str,
         url: &str,
     ) -> CrawlerResult<(String, String)> {
-        let u = Url::parse(url)
-            .map_err(|e| CrawlerError::ExtractionFailed(format!("Invalid URL: {url} - {e}")))?;
-        let cleaned = readability::extractor::extract(&mut html.as_bytes(), &u)
-            .map_err(|e| CrawlerError::Extraction(format!("Readability extraction failed: {e}")))?;
-        Ok((
-            cleaned.title,
-            self.html_to_markdown(cleaned.content.as_str())?,
-        ))
+        let readable = extract_readable(html, url)?;
+        Ok((readable.title, self.html_to_markdown(&readable.content)?))
     }
 
     pub fn html_to_readable_text(&self, html: &str, url: &str) -> CrawlerResult<(String, String)> {
-        let u = Url::parse(url)
-            .map_err(|e| CrawlerError::ExtractionFailed(format!("Invalid URL: {url} - {e}")))?;
-        let cleaned = readability::extractor::extract(&mut html.as_bytes(), &u)
-            .map_err(|e| CrawlerError::Extraction(format!("Readability extraction failed: {e}")))?;
-        Ok((cleaned.title, cleaned.text))
+        let readable = extract_readable(html, url)?;
+        Ok((readable.title, readable.text))
     }
+}
+
+/// Run Readability on a page and keep only what is inside its `<body>`.
+fn extract_readable(html: &str, url: &str) -> CrawlerResult<Product> {
+    let u = Url::parse(url)
+        .map_err(|e| CrawlerError::ExtractionFailed(format!("Invalid URL: {url} - {e}")))?;
+    let mut product = readability::extractor::extract(&mut html.as_bytes(), &u)
+        .map_err(|e| CrawlerError::Extraction(format!("Readability extraction failed: {e}")))?;
+
+    // Readability returns the whole document when no element stands out as the main
+    // content, and it can also pick <html> itself. Both include <head>, which would
+    // make the <title> part of the body.
+    if includes_head(&product.content) {
+        let document = scraper::Html::parse_document(&product.content);
+        // A <frameset> page has no <body>.
+        (product.content, product.text) = document
+            .root_element()
+            .child_elements()
+            .find(|element| element.value().name() == "body")
+            .map(|body| (body.inner_html(), body.text().collect()))
+            .unwrap_or_default();
+    }
+    Ok(product)
+}
+
+/// Whether serialized Readability content starts at or above the `<head>` element.
+fn includes_head(content: &str) -> bool {
+    // "<head" alone would also match <header>.
+    ["<!DOCTYPE", "<html", "<head>", "<head "]
+        .iter()
+        .any(|prefix| content.starts_with(prefix))
 }
 
 impl Default for HtmlProcessor {
@@ -245,6 +265,110 @@ mod tests {
         );
         assert!(md.contains("Only text"), "{md}");
         assert!(!md.contains("<div>") && !md.contains("<p>"), "{md}");
+    }
+
+    const PAGE_URL: &str = "https://example.com/articles/1";
+
+    /// Title and the body in every Readability format: Markdown, HTML and text.
+    fn readable(html: &str) -> (String, [String; 3]) {
+        let processor = HtmlProcessor::new();
+        let (title, markdown) = processor.html_to_readable_markdown(html, PAGE_URL).unwrap();
+        let (_, content) = processor.html_to_readable(html, PAGE_URL).unwrap();
+        let (_, text) = processor.html_to_readable_text(html, PAGE_URL).unwrap();
+        (title, [markdown, content, text])
+    }
+
+    #[test]
+    fn readable_body_is_empty_when_readability_finds_no_content() {
+        for html in [
+            r#"<!DOCTYPE html><html><head><title>App</title></head><body><div id="root"></div><script>var a = 1;</script></body></html>"#,
+            r#"<html lang="en"><head prefix="og: https://ogp.me/ns#"><title>App</title></head><body><noscript>Enable JavaScript.</noscript></body></html>"#,
+            r#"<html><head><title>App</title></head><frameset><frame src="/a"></frameset></html>"#,
+            r#"<html><head><title>App</title></head><body><h1>App</h1><form><label>User</label><input name="u"><button>Sign in</button></form></body></html>"#,
+        ] {
+            let (title, bodies) = readable(html);
+            assert_eq!(title, "App", "{html}");
+            assert_eq!(bodies, ["", "", ""], "{html}");
+        }
+    }
+
+    #[test]
+    fn readable_body_ignores_indentation_and_comments_around_the_document() {
+        let prologue = "<?xml version=\"1.0\"?>\n<!-- before doctype -->\n<!DOCTYPE html>\n<!-- before html -->\n<html>\n  <!-- before head -->\n  <head>\n    <title>App</title>\n  </head>\n  <!-- before body -->\n";
+
+        let (title, bodies) = readable(&format!(
+            "{prologue}  <body>\n    <!-- root -->\n    <div id=\"root\">\n    </div>\n    <script>var a = 1;</script>\n  </body>\n</html>\n<!-- end -->\n"
+        ));
+        assert_eq!(title, "App");
+        assert_eq!(bodies, ["", "", ""]);
+
+        // The body class makes Readability pick <html>, whose first child is a comment.
+        let (_, bodies) = readable(&format!(
+            "{prologue}  <body class=\"comments-open\">\n    <p>A paragraph that is long enough to be a candidate, really.</p>\n  </body>\n</html>\n"
+        ));
+        for body in &bodies {
+            assert!(!body.contains("App"), "{body}");
+            assert!(body.contains("A paragraph that is long enough"), "{body}");
+        }
+    }
+
+    #[test]
+    fn readable_body_excludes_title_when_nothing_qualifies_as_main_content() {
+        let (title, bodies) = readable(
+            r#"<html><head prefix="og: https://ogp.me/ns#"><title>Old Site</title></head><body><div>An old style article in one block with a <a href="/ref">reference link</a>.<br>It continues on the next line.</div></body></html>"#,
+        );
+
+        assert_eq!(title, "Old Site");
+        for body in &bodies {
+            assert!(!body.contains("Old Site"), "{body}");
+            assert!(body.contains("An old style article"), "{body}");
+            assert!(body.contains("It continues"), "{body}");
+        }
+        let [markdown, content, _] = &bodies;
+        assert!(
+            markdown.contains("[reference link](https://example.com/ref)"),
+            "{markdown}"
+        );
+        assert!(content.starts_with("<div>"), "{content}");
+    }
+
+    #[test]
+    fn readable_body_excludes_title_when_the_html_element_is_the_main_content() {
+        // The body class counts against <body>, so Readability picks <html> instead.
+        let (_, bodies) = readable(
+            r#"<html><head><title>Blog</title></head><body class="comments-open"><p>A paragraph that is long enough to be a candidate, really.</p></body></html>"#,
+        );
+
+        for body in &bodies {
+            assert!(!body.contains("Blog"), "{body}");
+            assert!(body.contains("A paragraph that is long enough"), "{body}");
+        }
+    }
+
+    #[test]
+    fn readable_body_keeps_text_that_equals_the_title() {
+        let (_, [markdown, content, text]) = readable(
+            "<html><head><title>Flash news</title></head><body><p>Flash news</p></body></html>",
+        );
+
+        assert_eq!(markdown.trim(), "Flash news");
+        assert_eq!(content, "<p>Flash news</p>");
+        assert_eq!(text, "Flash news");
+    }
+
+    #[test]
+    fn readable_body_of_an_ordinary_article_is_the_article() {
+        let (title, [markdown, content, text]) = readable(
+            r#"<html><head><title>T | Site</title></head><body><nav><a href="/">Home</a></nav><article><p>First paragraph, long enough to be a candidate.</p><p>Second paragraph, also long enough for that.</p></article></body></html>"#,
+        );
+
+        assert_eq!(title, "T | Site");
+        assert_eq!(
+            content,
+            "<p>First paragraph, long enough to be a candidate.</p><p>Second paragraph, also long enough for that.</p>"
+        );
+        assert!(markdown.contains("First paragraph"), "{markdown}");
+        assert!(text.contains("Second paragraph"), "{text}");
     }
 
     #[test]

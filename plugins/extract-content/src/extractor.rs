@@ -12,8 +12,9 @@ pub enum FetchMode {
     WebDriver(WebDriverManager),
 }
 
-/// Extracts structured content from web pages using CSS/XPath selectors,
-/// falling back to Readability+Markdown when no selectors are configured.
+/// Extracts structured content from web pages using CSS/XPath selectors.
+/// Readability+Markdown is used for the whole page when there is no selector rule,
+/// and for the body alone when the rule has no content selector.
 pub struct ContentExtractor {
     fetch_mode: FetchMode,
     selector_rule: Option<SelectorRule>,
@@ -115,10 +116,7 @@ impl ContentExtractor {
                 .extract_by_css_selector(html, &css)?
                 .unwrap_or_else(|| "No title".to_string())
         } else {
-            self.html_processor
-                .extract_title_from_meta(html)
-                .or_else(|| self.html_processor.extract_title_from_h1(html))
-                .unwrap_or_else(|| "Untitled".to_string())
+            self.infer_title(html)
         };
 
         let content = if !setting.content_selector.is_empty() {
@@ -128,33 +126,23 @@ impl ContentExtractor {
                 .unwrap_or_else(|| setting.content_selector.clone());
             self.html_processor
                 .extract_by_css_selector(html, &css)?
-                .unwrap_or_else(|| "No content".to_string())
+                .unwrap_or_default()
         } else {
-            "No content".to_string()
+            self.extract_default(html, url)?.content
         };
 
         let datetime = self.extract_datetime_http(html, setting)?;
 
         let tags = self.extract_tags_http(html, setting)?;
 
-        // Handle next_page_selector for multi-page content
-        let content = if let Some(ref next_page_selector) = setting.next_page_selector {
-            if !next_page_selector.is_empty() {
+        let next_page_url = match setting.next_page_selector.as_deref() {
+            Some(selector) if !selector.is_empty() => {
                 let st = convert_selector_type(setting.next_page_selector_type);
-                if let Some(next_url) =
-                    self.html_processor
-                        .extract_link_href(html, next_page_selector, st)?
-                {
-                    let resolved = resolve_url(url, &next_url);
-                    format!("{content}\n\n[Next page: {resolved}]")
-                } else {
-                    content
-                }
-            } else {
-                content
+                self.html_processor
+                    .extract_link_href(html, selector, st)?
+                    .and_then(|href| resolve_next_page(url, &href))
             }
-        } else {
-            content
+            _ => None,
         };
 
         Ok(ExtractContentResult {
@@ -163,6 +151,7 @@ impl ContentExtractor {
             content,
             datetime,
             tags,
+            next_page_url,
         })
     }
 
@@ -222,6 +211,15 @@ impl ContentExtractor {
         let (session, shutdown_receiver) = manager.navigate_to(url).await?;
 
         let result = async {
+            // Scripts can change the page at any time, so the title and body
+            // defaults share one snapshot. It is not read when both selectors are set.
+            let html = if setting.title_selector.is_empty() || setting.content_selector.is_empty() {
+                let driver = session.webdriver.driver();
+                driver.source().await.map_err(CrawlerError::WebDriver)?
+            } else {
+                String::new()
+            };
+
             // Title
             let title = if !setting.title_selector.is_empty() {
                 let st =
@@ -230,24 +228,21 @@ impl ContentExtractor {
                     .extract_element_text(&session, &setting.title_selector, st)
                     .await?
             } else {
-                // Fallback: get page source and extract from meta/h1
-                let driver = session.webdriver.driver();
-                let html: String = driver.source().await.map_err(CrawlerError::WebDriver)?;
-                self.html_processor
-                    .extract_title_from_meta(&html)
-                    .or_else(|| self.html_processor.extract_title_from_h1(&html))
-                    .unwrap_or_else(|| "Untitled".to_string())
+                self.infer_title(&html)
             };
 
             // Content
             let content = if !setting.content_selector.is_empty() {
                 let st = convert_selector_type(setting.content_selector_type)
                     .unwrap_or(SelectorType::Css);
+                // Callers read an empty content as "the page has no body", so a lookup
+                // that failed must not end up as one.
                 manager
-                    .extract_element_text(&session, &setting.content_selector, st)
+                    .find_element_text(&session, &setting.content_selector, st)
                     .await?
+                    .unwrap_or_default()
             } else {
-                "No content".to_string()
+                self.extract_default(&html, url)?.content
             };
 
             // Datetime
@@ -260,25 +255,17 @@ impl ContentExtractor {
                 .extract_tags_webdriver(manager, &session, setting)
                 .await?;
 
-            // Next page link (informational only)
-            let content = if let Some(ref next_page_selector) = setting.next_page_selector {
-                if !next_page_selector.is_empty() {
+            // Next page link
+            let next_page_url = match setting.next_page_selector.as_deref() {
+                Some(selector) if !selector.is_empty() => {
                     let st = convert_selector_type(setting.next_page_selector_type)
                         .unwrap_or(SelectorType::Css);
-                    let next_href = manager
-                        .extract_element_attribute(&session, next_page_selector, st, "href")
+                    let href = manager
+                        .extract_element_attribute(&session, selector, st, "href")
                         .await?;
-                    if !next_href.is_empty() {
-                        let resolved = resolve_url(url, &next_href);
-                        format!("{content}\n\n[Next page: {resolved}]")
-                    } else {
-                        content
-                    }
-                } else {
-                    content
+                    resolve_next_page(url, &href)
                 }
-            } else {
-                content
+                _ => None,
             };
 
             Ok(ExtractContentResult {
@@ -287,6 +274,7 @@ impl ContentExtractor {
                 content,
                 datetime,
                 tags,
+                next_page_url,
             })
         }
         .await;
@@ -355,10 +343,7 @@ impl ContentExtractor {
         let (title, content) = self.html_processor.html_to_readable_markdown(html, url)?;
 
         let title = if title.is_empty() {
-            self.html_processor
-                .extract_title_from_meta(html)
-                .or_else(|| self.html_processor.extract_title_from_h1(html))
-                .unwrap_or_else(|| "Untitled".to_string())
+            self.infer_title(html)
         } else {
             title
         };
@@ -369,7 +354,15 @@ impl ContentExtractor {
             content,
             datetime: chrono::Utc::now().timestamp(),
             tags: vec![],
+            next_page_url: None,
         })
+    }
+
+    fn infer_title(&self, html: &str) -> String {
+        self.html_processor
+            .extract_title_from_meta(html)
+            .or_else(|| self.html_processor.extract_title_from_h1(html))
+            .unwrap_or_else(|| "Untitled".to_string())
     }
 }
 
@@ -428,15 +421,13 @@ fn parse_datetime_string(datetime_str: &str, regex_pattern: &Option<String>) -> 
     chrono::Utc::now().timestamp()
 }
 
-/// Resolve a potentially relative URL against a base URL.
-fn resolve_url(base: &str, href: &str) -> String {
-    match url::Url::parse(base) {
-        Ok(base_url) => match base_url.join(href) {
-            Ok(resolved) => resolved.to_string(),
-            Err(_) => href.to_string(),
-        },
-        Err(_) => href.to_string(),
+/// Absolute URL of a next page link. A blank href would resolve to the page itself.
+fn resolve_next_page(page_url: &str, href: &str) -> Option<String> {
+    if href.trim().is_empty() {
+        return None;
     }
+    let next_page = url::Url::parse(page_url).ok()?.join(href).ok()?;
+    Some(next_page.into())
 }
 
 /// Extract text from all elements matching a CSS selector.
@@ -520,15 +511,21 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_url_absolute() {
-        let resolved = resolve_url("https://example.com/page", "https://other.com/page2");
-        assert_eq!(resolved, "https://other.com/page2");
-    }
-
-    #[test]
-    fn test_resolve_url_relative() {
-        let resolved = resolve_url("https://example.com/articles/page1", "/articles/page2");
-        assert_eq!(resolved, "https://example.com/articles/page2");
+    fn test_resolve_next_page() {
+        let page = "https://example.com/articles/page1";
+        for (href, expected) in [
+            ("https://other.com/page2", Some("https://other.com/page2")),
+            (
+                "/articles/page2",
+                Some("https://example.com/articles/page2"),
+            ),
+            ("?p=2", Some("https://example.com/articles/page1?p=2")),
+            ("", None),
+            (" \n", None),
+            ("http://", None),
+        ] {
+            assert_eq!(resolve_next_page(page, href).as_deref(), expected, "{href}");
+        }
     }
 
     #[test]
@@ -594,6 +591,124 @@ mod tests {
         // Datetime should be parsed from attribute
         let dt = chrono::DateTime::from_timestamp(result.datetime, 0).unwrap();
         assert_eq!(dt.format("%Y-%m-%d").to_string(), "2024-06-15");
+    }
+
+    const ARTICLE_PAGE_HTML: &str = include_str!("../tests/fixtures/article.html");
+    const ARTICLE_URL: &str = "https://example.com/articles/1";
+
+    fn extract_article(rule: &SelectorRule) -> ExtractContentResult {
+        ContentExtractor::new_http(None, None, None)
+            .unwrap()
+            .extract_with_selectors_http(ARTICLE_PAGE_HTML, ARTICLE_URL, rule)
+            .unwrap()
+    }
+
+    fn default_article_body() -> String {
+        let content = ContentExtractor::new_http(None, None, None)
+            .unwrap()
+            .extract_default(ARTICLE_PAGE_HTML, ARTICLE_URL)
+            .unwrap()
+            .content;
+        assert!(content.contains("First paragraph"), "{content}");
+        assert!(!content.contains("Latest News"), "{content}");
+        content
+    }
+
+    #[test]
+    fn test_empty_selector_rule_uses_default_body() {
+        // Callers fill unset optional selectors with empty strings.
+        let rule = SelectorRule {
+            datetime_selector: Some(String::new()),
+            datetime_attribute: Some(String::new()),
+            datetime_regex: Some(String::new()),
+            next_page_selector: Some(String::new()),
+            tags_selector: Some(String::new()),
+            ..Default::default()
+        };
+
+        let result = extract_article(&rule);
+
+        assert_eq!(result.content, default_article_body());
+        assert_eq!(result.title, "Open Graph Title");
+        assert!(result.tags.is_empty());
+    }
+
+    #[test]
+    fn test_empty_content_selector_keeps_other_selectors() {
+        let rule = SelectorRule {
+            title_selector: "headline".to_string(),
+            title_selector_type: ProtoSelectorType::ClassName as i32,
+            datetime_selector: Some(".published".to_string()),
+            datetime_attribute: Some("datetime".to_string()),
+            tags_selector: Some(".tag".to_string()),
+            ..Default::default()
+        };
+
+        let result = extract_article(&rule);
+
+        assert_eq!(result.content, default_article_body());
+        assert_eq!(result.title, "Selected Headline");
+        assert_eq!(
+            result.datetime,
+            chrono::DateTime::parse_from_rfc3339("2024-06-15T10:00:00Z")
+                .unwrap()
+                .timestamp()
+        );
+        assert_eq!(result.tags, vec!["rust", "web"]);
+    }
+
+    #[test]
+    fn test_next_page_url_is_separate_from_content() {
+        let extract_next = |selector: &str| {
+            extract_article(&SelectorRule {
+                next_page_selector: Some(selector.to_string()),
+                ..Default::default()
+            })
+        };
+
+        let matched = extract_next(".next");
+        assert_eq!(
+            matched.next_page_url.as_deref(),
+            Some("https://example.com/articles/2")
+        );
+        assert_eq!(matched.content, default_article_body());
+
+        // No match, a match without href, and no selector.
+        for selector in [".missing", ".headline", ""] {
+            assert_eq!(extract_next(selector).next_page_url, None, "{selector}");
+        }
+    }
+
+    #[test]
+    fn test_content_selector_is_not_replaced_by_default_body() {
+        let with_content_selector = |selector: &str| {
+            extract_article(&SelectorRule {
+                content_selector: selector.to_string(),
+                ..Default::default()
+            })
+            .content
+        };
+
+        assert_eq!(with_content_selector(".headline"), "Selected Headline");
+        // Falling back here would hide a selector that no longer matches the site.
+        assert_eq!(with_content_selector(".missing"), "");
+    }
+
+    #[test]
+    fn test_page_without_content_has_empty_body() {
+        let html =
+            r#"<html><head><title>App</title></head><body><div id="root"></div></body></html>"#;
+        let extractor = ContentExtractor::new_http(None, None, None).unwrap();
+
+        let without_rule = extractor.extract_default(html, ARTICLE_URL).unwrap();
+        let empty_rule = extractor
+            .extract_with_selectors_http(html, ARTICLE_URL, &SelectorRule::default())
+            .unwrap();
+
+        for result in [without_rule, empty_rule] {
+            assert_eq!(result.title, "App");
+            assert_eq!(result.content, "");
+        }
     }
 
     #[test]

@@ -52,7 +52,7 @@ message BrowsePageSettings {
 message BrowsePageResult {
   string url = 1;
   string title = 2;
-  string body = 3;               // Format depends on ExtractionType
+  string body = 3;               // Format depends on ExtractionType; empty if Readability finds no content (text/Markdown)
   optional string screenshot = 4; // Base64-encoded PNG
 }
 ```

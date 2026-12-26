@@ -11,6 +11,13 @@ pub enum CrawlerError {
     #[error("WebDriver error: {0}")]
     WebDriver(#[from] net_utils::net::webdriver::WebDriverWrapperError),
 
+    /// No WebDriver session could be obtained, so the page was never tried.
+    ///
+    /// Plugin errors reach callers only as text, and callers tell this failure from a
+    /// page failure by "WebDriver pool error". Keep that text stable.
+    #[error("WebDriver pool error: {0}")]
+    WebDriverPool(#[from] net_utils::net::webdriver::WebDriverPoolError),
+
     #[error("HTML processing error: {0}")]
     HtmlProcessing(String),
 
@@ -43,3 +50,15 @@ pub enum CrawlerError {
 }
 
 pub type CrawlerResult<T> = Result<T, CrawlerError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use net_utils::net::webdriver::WebDriverPoolError;
+
+    #[test]
+    fn webdriver_pool_error_keeps_the_text_callers_match() {
+        let error = CrawlerError::from(WebDriverPoolError::Closed).to_string();
+        assert!(error.starts_with("WebDriver pool error: "), "{error}");
+    }
+}

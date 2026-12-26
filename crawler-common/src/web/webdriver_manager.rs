@@ -6,7 +6,8 @@ use net_utils::net::webdriver::WebDriverManagerImpl;
 use net_utils::net::webdriver::{UseWebDriver, WebDriverConfig, WebDriverPool};
 use std::sync::Arc;
 use std::time::Duration;
-use thirtyfour::IntoArcStr;
+use thirtyfour::error::WebDriverErrorInner;
+use thirtyfour::{IntoArcStr, WebElement};
 use tokio::sync::oneshot;
 
 pub struct WebDriverManager {
@@ -47,12 +48,12 @@ impl WebDriverManager {
         Ok(Self { pool })
     }
 
+    async fn acquire(&self) -> CrawlerResult<Object<WebDriverManagerImpl>> {
+        Ok(self.pool.get_with_retry(Self::MAX_RETRY).await?)
+    }
+
     pub async fn extract_html(&self, url: &str) -> CrawlerResult<String> {
-        let webdriver = self
-            .pool
-            .get_with_retry(Self::MAX_RETRY)
-            .await
-            .map_err(|e| CrawlerError::Configuration(format!("WebDriver pool error: {e}")))?;
+        let webdriver = self.acquire().await?;
 
         let driver = webdriver.driver();
         self.navigate_to_with_driver(driver, url).await?;
@@ -61,11 +62,7 @@ impl WebDriverManager {
     }
 
     pub async fn take_screenshot(&self, url: &str) -> CrawlerResult<Vec<u8>> {
-        let webdriver = self
-            .pool
-            .get_with_retry(Self::MAX_RETRY)
-            .await
-            .map_err(|e| CrawlerError::Configuration(format!("WebDriver pool error: {e}")))?;
+        let webdriver = self.acquire().await?;
 
         let driver = webdriver.driver();
         driver.goto(url).await.map_err(CrawlerError::WebDriver)?;
@@ -82,11 +79,7 @@ impl WebDriverManager {
         &self,
         url: &str,
     ) -> CrawlerResult<(WebDriverSession<'_>, oneshot::Receiver<()>)> {
-        let webdriver = self
-            .pool
-            .get_with_retry(Self::MAX_RETRY)
-            .await
-            .map_err(|e| CrawlerError::Configuration(format!("WebDriver pool error: {e}")))?;
+        let webdriver = self.acquire().await?;
         let driver = webdriver.driver();
         self.navigate_to_with_driver(driver, url).await?;
 
@@ -150,7 +143,32 @@ impl WebDriverManager {
     }
 }
 
+async fn normalized_text(element: &WebElement) -> CrawlerResult<String> {
+    let text = element.text().await.map_err(CrawlerError::WebDriver)?;
+    Ok(text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 pub trait ExtractWithSession {
+    /// Text of the first matching element, or `None` if nothing matches.
+    ///
+    /// Unlike [`Self::extract_element_text`], a lookup that fails for another reason,
+    /// such as a lost session or an invalid selector, is an error.
+    fn find_element_text<'a>(
+        &'a self,
+        session: &'a WebDriverSession<'a>,
+        selector: &'a str,
+        selector_type: SelectorType,
+    ) -> impl std::future::Future<Output = CrawlerResult<Option<String>>> + Send + 'a {
+        async move {
+            let driver = session.webdriver.driver();
+            match driver.find(selector_type.to_by(selector)).await {
+                Ok(element) => normalized_text(&element).await.map(Some),
+                Err(e) if matches!(*e, WebDriverErrorInner::NoSuchElement(_)) => Ok(None),
+                Err(e) => Err(CrawlerError::WebDriver(e)),
+            }
+        }
+    }
+
     fn extract_element_text<'a>(
         &'a self,
         session: &'a WebDriverSession<'a>,
@@ -162,11 +180,7 @@ pub trait ExtractWithSession {
             let by_selector = selector_type.to_by(selector);
 
             match driver.find(by_selector).await {
-                Ok(element) => {
-                    let text = element.text().await.map_err(CrawlerError::WebDriver)?;
-                    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                    Ok(normalized)
-                }
+                Ok(element) => normalized_text(&element).await,
                 Err(_) => Ok(String::new()),
             }
         }

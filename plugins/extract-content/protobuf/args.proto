@@ -26,10 +26,13 @@ message ExtractContentArgs {
   // Defines selectors for extracting structured content from a single web page.
   // Identical structure to ExtractContentSettings.SelectorRule (binary-compatible).
   message SelectorRule {
-    // Selector for the page title element.
+    // Selector for the page title element. If empty, the title is taken from og:title,
+    // <title> or <h1>, in that order.
     string title_selector = 1;
     SelectorType title_selector_type = 2;
-    // Selector for the main content/body element.
+    // Selector for the main content/body element. If empty, only the body is extracted with
+    // Readability + Markdown; the other selectors still apply. There is no such fallback
+    // when a selector is set but matches nothing; the content is then empty.
     string content_selector = 3;
     SelectorType content_selector_type = 4;
     // Selector for the publication datetime element.
@@ -39,7 +42,8 @@ message ExtractContentArgs {
     optional string datetime_attribute = 7;
     // Regex pattern to extract the date portion from the datetime string.
     optional string datetime_regex = 8;
-    // Selector for the next page link in multi-page content. The href is appended informationally.
+    // Selector for the next page link in multi-page content. Its URL is returned as
+    // next_page_url; the next page itself is not fetched.
     optional string next_page_selector = 9;
     SelectorType next_page_selector_type = 10;
     // Selector for tag/category elements (all matches are collected).

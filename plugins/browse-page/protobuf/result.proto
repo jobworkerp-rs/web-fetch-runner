@@ -8,6 +8,8 @@ message BrowsePageResult {
   // Extracted page title.
   string title = 2;
   // Page body content, transformed according to the requested ExtractionType.
+  // With TEXT_WITH_READABILITY or MD_WITH_READABILITY, empty if Readability finds no content,
+  // even when the page shows some text (e.g. a login form).
   string body = 3;
   // Base64-encoded screenshot image (only present when with_screenshot=true in WebDriver mode).
   optional string screenshot = 4;
